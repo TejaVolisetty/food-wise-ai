@@ -1,0 +1,21 @@
+{
+  "food_types": [
+    "Burger",
+    "Dessert",
+    "Pasta",
+    "Pizza",
+    "Rice",
+    "Salad",
+    "Sandwich",
+    "Soup"
+  ],
+  "days": [
+    "Friday",
+    "Monday",
+    "Saturday",
+    "Sunday",
+    "Thursday",
+    "Tuesday",
+    "Wednesday"
+  ]
+}

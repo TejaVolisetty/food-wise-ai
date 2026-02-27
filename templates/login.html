@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Login – FoodWise AI{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
+{% block content %}
+<div class="auth-bg">
+  <div class="auth-container">
+
+    <a href="{{ url_for('index') }}" class="back-link"><i class="fas fa-arrow-left"></i> Back</a>
+
+    <div class="auth-card glass-card">
+      <div class="auth-logo"><i class="fas fa-leaf"></i> FoodWise AI</div>
+      <h2>Welcome Back</h2>
+      <p class="auth-sub">Sign in to your restaurant dashboard</p>
+
+      <form method="POST" action="{{ url_for('login') }}" class="auth-form">
+        <div class="form-group">
+          <label><i class="fas fa-user"></i> Username</label>
+          <input type="text" name="username" placeholder="Enter your username" required autocomplete="username"/>
+        </div>
+        <div class="form-group">
+          <label><i class="fas fa-lock"></i> Password</label>
+          <input type="password" name="password" placeholder="Enter your password" required autocomplete="current-password"/>
+        </div>
+        <button type="submit" class="btn-primary btn-full">
+          <i class="fas fa-sign-in-alt"></i> Sign In
+        </button>
+      </form>
+
+      <p class="auth-switch">Don't have an account? <a href="{{ url_for('register') }}">Create one</a></p>
+    </div>
+
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – FoodWise AI{% endblock %}
+{% block body_class %}app-page{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><i class="fas fa-leaf"></i> FoodWise</div>
+  <nav class="sidebar-nav">
+    <a href="{{ url_for('dashboard') }}" class="active"><i class="fas fa-th-large"></i> Dashboard</a>
+    <a href="{{ url_for('predict_page') }}"><i class="fas fa-brain"></i> AI Predict</a>
+    <a href="{{ url_for('consumption_page') }}"><i class="fas fa-utensils"></i> Consumption</a>
+    <a href="{{ url_for('about') }}"><i class="fas fa-info-circle"></i> About</a>
+    <a href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt"></i> Logout</a>
+  </nav>
+  <div class="sidebar-user">
+    <div class="avatar"><i class="fas fa-user-circle"></i></div>
+    <span>{{ username }}</span>
+  </div>
+</aside>
+
+<main class="app-main">
+  <header class="app-header">
+    <div>
+      <h1>Dashboard</h1>
+      <p>
+        Good
+        {{ 'morning' if now().hour < 12 else 'afternoon' if now().hour < 18 else 'evening' }}, {{ username }} 👋 </p>
+    </div>
+    <a href="{{ url_for('predict_page') }}" class="btn-primary">
+      <i class="fas fa-plus"></i> New Prediction
+    </a>
+  </header>
+
+  {% set total_predictions = predictions|length %}
+  {% set total_waste = predictions | map(attribute='predicted_waste') | list | sum if predictions else 0 %}
+  {% set avg_waste = (total_waste / total_predictions) if total_predictions > 0 else 0 %}
+
+  <div class="stat-cards">
+    <div class="stat-card green">
+      <i class="fas fa-chart-bar"></i>
+      <div>
+        <span>Total Predictions</span>
+        <strong>{{ total_predictions }}</strong>
+      </div>
+    </div>
+
+    <div class="stat-card orange">
+      <i class="fas fa-weight-hanging"></i>
+      <div>
+        <span>Avg Predicted Waste</span>
+        <strong>{{ avg_waste|round(1) }} kg</strong>
+      </div>
+    </div>
+
+    <div class="stat-card blue">
+      <i class="fas fa-calendar-week"></i>
+      <div>
+        <span>Total Waste (kg)</span>
+        <strong>{{ total_waste|round(1) }} kg</strong>
+      </div>
+    </div>
+
+    <div class="stat-card red">
+      <i class="fas fa-leaf"></i>
+      <div>
+        <span>CO₂ Saved (est.)</span>
+        <strong>{{ (total_waste * 2.5)|round(1) }} kg</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="charts-row">
+    <div class="chart-card glass-card">
+      <h3><i class="fas fa-chart-line"></i> Waste by Day of Week</h3>
+      <div style="height:220px; position:relative;">
+        <canvas id="dayChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card glass-card">
+      <h3><i class="fas fa-chart-pie"></i> Waste by Food Type</h3>
+      <div style="height:220px; position:relative;">
+        <canvas id="foodChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Monitor CTA Card -->
+  <div class="glass-card"
+    style="margin-bottom:28px; padding:22px 28px; display:flex; align-items:center; gap:20px; border-left:4px solid #ef4444; background:linear-gradient(135deg, rgba(239,68,68,0.06), rgba(34,197,94,0.04));">
+    <div style="position:relative; flex-shrink:0;">
+      <div
+        style="width:52px; height:52px; background:linear-gradient(135deg,#ef4444,#f97316); border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:24px; color:white;">
+        <i class="fas fa-satellite-dish"></i>
+      </div>
+      <span
+        style="position:absolute; top:-4px; right:-4px; width:14px; height:14px; background:#22c55e; border-radius:50%; border:2px solid var(--bg-dark); animation:pulseDot 2s infinite;"></span>
+    </div>
+    <div style="flex:1;">
+      <h3 style="font-size:16px; margin-bottom:4px; color:var(--text-primary);">🆕 Live Kitchen Monitor</h3>
+      <p style="color:var(--text-secondary); font-size:13px; margin:0;">Real-time food availability tracking with
+        <strong style="color:#f87171">LOW FOOD alerts</strong>, stacked breakdown charts, and instant AI predictions as
+        you type.
+      </p>
+    </div>
+    <a href="{{ url_for('predict_page') }}#live" onclick="sessionStorage.setItem('openTab','live')" class="btn-primary"
+      style="white-space:nowrap; padding:10px 20px; font-size:13px;">
+      <i class="fas fa-satellite-dish"></i> Open Monitor
+    </a>
+  </div>
+
+  <!-- About Card -->
+  <div class="about-card glass-card"
+    style="margin-bottom:28px; padding:24px; display:flex; align-items:center; gap:20px; border-left:4px solid var(--primary);">
+    <div style="font-size:36px; color:var(--primary);"><i class="fas fa-brain"></i></div>
+    <div style="flex:1;">
+      <h3 style="margin-bottom:4px;">About FoodWise AI</h3>
+      <p style="color:var(--text-secondary); font-size:14px;">Deep Learning model predicting restaurant food waste.
+        Built by <strong style="color:var(--primary);">Volisetty Tejaswin</strong> for the Deep Learning Hackathon.</p>
+    </div>
+    <a href="{{ url_for('about') }}" class="btn-primary" style="white-space:nowrap;"><i class="fas fa-info-circle"></i>
+      Learn More</a>
+  </div>
+
+  <div class="table-card glass-card">
+    <h3><i class="fas fa-history"></i> Recent Predictions</h3>
+
+    {% if predictions %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Food Type</th>
+            <th>Customers</th>
+            <th>Day</th>
+            <th>Prev Waste</th>
+            <th>Predicted</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in predictions %}
+          <tr>
+            <td><span class="food-badge">{{ p.food_type }}</span></td>
+            <td>{{ p.number_of_customers }}</td>
+            <td>{{ p.day_of_week }}</td>
+            <td>{{ p.previous_waste_amount }} kg</td>
+            <td class="predicted-val">{{ p.predicted_waste }} kg</td>
+            <td>
+              {% if p.created_at %}
+              {{ p.created_at.strftime('%Y-%m-%d %H:%M') if p.created_at and p.created_at.__class__.__name__ != 'str'
+              else p.created_at }}
+              {% else %}
+              –
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <i class="fas fa-chart-bar"></i>
+      <p>No predictions yet. <a href="{{ url_for('predict_page') }}">Make your first prediction!</a></p>
+    </div>
+    {% endif %}
+
+  </div>
+
+  <!-- Footer -->
+  <footer class="creator-footer">
+    <i class="fas fa-code"></i> Website built by <strong>Volisetty Tejaswin</strong> – Deep Learning Hackathon Project
+  </footer>
+</main>
+{% endblock %}
+
+{% block scripts %}
+
+<script>
+  Chart.defaults.color = '#94a3b8';
+  Chart.defaults.borderColor = 'rgba(255,255,255,0.08)';
+
+  const dayData = {{ chart_data | safe }};
+  const foodData = {{ food_chart | safe }};
+
+  // Day chart
+  if (dayData && dayData.length > 0) {
+    new Chart(document.getElementById('dayChart'), {
+      type: 'bar',
+      data: {
+        labels: dayData.map(d => d.day_of_week),
+        datasets: [{
+          label: 'Avg Waste (kg)',
+          data: dayData.map(d => d.avg_waste),
+          backgroundColor: 'rgba(34, 197, 94, 0.5)',
+          borderColor: 'rgba(34, 197, 94, 1)',
+          borderWidth: 2,
+          borderRadius: 6,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` ${ctx.parsed.y} kg avg waste`
+            }
+          }
+        },
+        scales: {
+          y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' } },
+          x: { grid: { display: false } }
+        }
+      }
+    });
+  } else {
+    document.getElementById('dayChart').parentElement.innerHTML =
+      '<div class="no-data"><i class="fas fa-chart-bar" style="font-size:32px;margin-bottom:8px;display:block;opacity:.4;color:var(--primary)"></i>Make predictions to see chart data.</div>';
+  }
+
+  // Food type chart
+  if (foodData && foodData.length > 0) {
+    const palette = [
+      'rgba(34,197,94,0.75)', 'rgba(249,115,22,0.75)', 'rgba(59,130,246,0.75)',
+      'rgba(139,92,246,0.75)', 'rgba(234,179,8,0.75)', 'rgba(20,184,166,0.75)',
+      'rgba(239,68,68,0.75)', 'rgba(236,72,153,0.75)'
+    ];
+    new Chart(document.getElementById('foodChart'), {
+      type: 'doughnut',
+      data: {
+        labels: foodData.map(d => d.food_type),
+        datasets: [{
+          data: foodData.map(d => d.total),
+          backgroundColor: palette.slice(0, foodData.length),
+          borderColor: 'rgba(255,255,255,0.1)',
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'right', labels: { padding: 12, usePointStyle: true } },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` ${ctx.label}: ${ctx.raw} kg`
+            }
+          }
+        }
+      }
+    });
+  } else {
+    document.getElementById('foodChart').parentElement.innerHTML =
+      '<div class="no-data"><i class="fas fa-chart-pie" style="font-size:32px;margin-bottom:8px;display:block;opacity:.4;color:var(--primary)"></i>No food type data yet.</div>';
+  }
+</script>
+
+{% endblock %}

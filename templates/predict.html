@@ -1,0 +1,1603 @@
+{% extends "base.html" %}
+{% block title %}AI Prediction – FoodWise AI{% endblock %}
+{% block body_class %}app-page{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo"><i class="fas fa-leaf"></i> FoodWise</div>
+  <nav class="sidebar-nav">
+    <a href="{{ url_for('dashboard') }}"><i class="fas fa-th-large"></i> Dashboard</a>
+    <a href="{{ url_for('predict_page') }}" class="active"><i class="fas fa-brain"></i> AI Predict</a>
+    <a href="{{ url_for('consumption_page') }}"><i class="fas fa-utensils"></i> Consumption</a>
+    <a href="{{ url_for('about') }}"><i class="fas fa-info-circle"></i> About</a>
+    <a href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt"></i> Logout</a>
+  </nav>
+  <div class="sidebar-user">
+    <div class="avatar"><i class="fas fa-user-circle"></i></div>
+    <span>{{ username }}</span>
+  </div>
+</aside>
+
+<main class="app-main">
+  <header class="app-header">
+    <div>
+      <h1><i class="fas fa-brain"></i> AI Waste Predictor</h1>
+      <p>Enter today's details and our deep learning model will estimate food waste.</p>
+    </div>
+  </header>
+
+  <!-- ======================================================
+       TABS: Present (New) | Past (History) | CSV Upload
+       ====================================================== -->
+  <div class="predict-tabs" style="margin-bottom:24px; display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="tab-btn active" data-tab="present" id="tabPresent">
+      <i class="fas fa-edit"></i> New Prediction
+    </button>
+    <button class="tab-btn" data-tab="past" id="tabPast">
+      <i class="fas fa-history"></i> Past Data
+    </button>
+    <button class="tab-btn" data-tab="csv" id="tabCsv">
+      <i class="fas fa-file-csv"></i> CSV Upload
+    </button>
+    <button class="tab-btn live-tab-btn" data-tab="live" id="tabLive">
+      <i class="fas fa-satellite-dish"></i> Live Monitor
+      <span class="live-pulse-dot"></span>
+    </button>
+  </div>
+
+  <!-- ======================================================
+       TAB 1: Present — New Manual Prediction
+       ====================================================== -->
+  <div class="tab-panel" id="panelPresent">
+    <div class="predict-grid">
+      <!-- Form Card -->
+      <div class="glass-card predict-form-card">
+        <h3><i class="fas fa-clipboard-list" style="color:var(--primary)"></i> Enter Details</h3>
+        <p style="color:var(--text-secondary); font-size:13px; margin:4px 0 20px;">Fill in today's restaurant data
+          below.</p>
+
+        <form id="predictForm" class="predict-form" autocomplete="off">
+          <div class="form-group">
+            <label><i class="fas fa-users"></i> Number of Customers Expected</label>
+            <input type="number" id="customers" name="customers" placeholder="e.g. 150" min="1" max="2000" required />
+          </div>
+
+          <div class="form-group">
+            <label><i class="fas fa-utensils"></i> Food Type / Menu Item</label>
+            <select id="food_type" name="food_type" required>
+              <option value="" disabled selected>Select food type…</option>
+              {% for food in food_types %}
+              <option value="{{ food }}">{{ food }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label><i class="fas fa-calendar-day"></i> Day of the Week</label>
+            <select id="day_of_week" name="day_of_week" required>
+              <option value="" disabled selected>Select day…</option>
+              {% set ordered_days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] %}
+              {% for day in ordered_days %}
+              <option value="{{ day }}">{{ day }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label><i class="fas fa-history"></i> Previous Day Waste Amount (kg)</label>
+            <input type="number" id="prev_waste" name="prev_waste" placeholder="e.g. 12.5" min="0" step="0.1" value="0"
+              required />
+          </div>
+
+          <button type="submit" class="btn-primary btn-full" id="submitBtn">
+            <i class="fas fa-magic"></i> Predict Waste
+          </button>
+        </form>
+      </div>
+
+      <!-- Result Panel -->
+      <div class="glass-card result-card" id="resultCard" style="display:none;">
+        <h3><i class="fas fa-robot" style="color:var(--primary)"></i> AI Prediction Result</h3>
+        <div class="result-value">
+          <div class="result-number" id="resultNumber">–</div>
+          <div class="result-unit">kilograms</div>
+          <div class="result-label">Predicted Food Waste</div>
+        </div>
+
+        <!-- Gauge ring -->
+        <div class="gauge-wrap">
+          <canvas id="gaugeChart" width="200" height="120"></canvas>
+        </div>
+
+        <div class="result-tips" id="resultTips"></div>
+        <div class="result-meta" id="resultMeta"></div>
+      </div>
+
+      <!-- Placeholder when no result yet -->
+      <div class="glass-card result-card" id="placeholderCard"
+        style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:40px;">
+        <i class="fas fa-chart-area" style="font-size:52px; color:var(--primary); opacity:.4; margin-bottom:16px;"></i>
+        <h3 style="margin-bottom:8px;">Ready to Predict</h3>
+        <p style="color:var(--text-secondary); font-size:14px; max-width:240px;">Fill in the form on the left and click
+          <strong>Predict Waste</strong> to get your AI estimate.
+        </p>
+        <div class="formula-box"
+          style="margin-top:20px; text-align:left; background:rgba(34,197,94,.06); border:1px solid rgba(34,197,94,.2); border-radius:10px; padding:14px 18px; font-size:12px; color:var(--text-secondary);">
+          <div
+            style="font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--primary); margin-bottom:6px;">
+            <i class="fas fa-function"></i> Formula (fallback)
+          </div>
+          <code style="color:var(--text-primary); line-height:1.7;">
+            waste = customers × 0.08<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;× day_factor<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;× food_factor<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ prev_waste × 0.15
+          </code>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tips cards -->
+    <div class="tips-row">
+      <div class="tip-card glass-card-sm">
+        <i class="fas fa-lightbulb"></i>
+        <h4>Prep Smart</h4>
+        <p>Use the prediction to prepare only what you need. Reduce batch sizes on predicted high-waste days.</p>
+      </div>
+      <div class="tip-card glass-card-sm">
+        <i class="fas fa-donate"></i>
+        <h4>Donate Surplus</h4>
+        <p>Partner with local food banks. Schedule pickups for high-waste days predicted by AI.</p>
+      </div>
+      <div class="tip-card glass-card-sm">
+        <i class="fas fa-recycle"></i>
+        <h4>Compost</h4>
+        <p>What can't be donated, compost. Track composted amounts separately for sustainability reports.</p>
+      </div>
+    </div>
+
+    <!-- ── How the AI Model Works ─────────────────────────── -->
+    <div class="glass-card" style="padding:32px; margin-top:28px;">
+
+      <!-- Section header -->
+      <div
+        style="display:flex; align-items:center; justify-content:space-between; margin-bottom:28px; flex-wrap:wrap; gap:12px;">
+        <h3 style="font-size:20px; display:flex; align-items:center; gap:10px; margin:0;">
+          <i class="fas fa-brain" style="color:var(--primary)"></i> How the AI Model Works
+        </h3>
+        <span style="font-size:11px; font-weight:700; background:rgba(34,197,94,.15); color:var(--primary);
+                     border:1px solid rgba(34,197,94,.3); border-radius:20px; padding:5px 14px; letter-spacing:.5px;">
+          <i class="fas fa-check-circle"></i>&nbsp; Neural Network Active — waste_model.keras loaded
+        </span>
+      </div>
+
+      <!-- ══ PART A: TRAINING PIPELINE ══ -->
+      <div style="margin-bottom:28px;">
+        <div
+          style="font-size:11px; color:var(--accent); text-transform:uppercase; letter-spacing:.7px; font-weight:700; margin-bottom:16px; display:flex; align-items:center; gap:8px;">
+          <div style="width:3px; height:14px; background:var(--accent); border-radius:2px;"></div>
+          Part A — How the Model Was Trained
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+
+          <!-- Train 1: Data Generation -->
+          <div
+            style="background:rgba(34,197,94,.06); border:1px solid rgba(34,197,94,.2); border-radius:12px; padding:18px;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+              <div style="width:28px; height:28px; background:linear-gradient(135deg,var(--primary),#15803d);
+                          border-radius:8px; display:flex; align-items:center; justify-content:center;
+                          color:white; font-weight:800; font-size:12px; flex-shrink:0;">1</div>
+              <strong style="font-size:13px; color:var(--text-primary);">Synthetic Data Generation</strong>
+            </div>
+            <p style="font-size:12px; color:var(--text-secondary); line-height:1.8; margin:0 0 10px;">
+              No real labelled dataset existed, so <strong>2,000 training samples</strong> were generated
+              programmatically using realistic restaurant business logic — customer counts, food categories,
+              day patterns, and previous waste amounts with added Gaussian noise.
+            </p>
+            <div style="background:rgba(255,255,255,.05); border-radius:8px; padding:10px 12px;">
+              <div
+                style="font-size:10px; color:var(--primary); font-weight:700; margin-bottom:5px; text-transform:uppercase; letter-spacing:.4px;">
+                Formula used for label generation:</div>
+              <code style="font-size:11px; color:var(--text-secondary); line-height:1.9; display:block;">
+                waste = customers × 0.08<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;× day_factor<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;× food_factor<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ prev_waste × 0.15<br>
+                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ noise(±2 kg)
+              </code>
+            </div>
+            <div
+              style="margin-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; color:var(--text-secondary);">
+              <div style="background:rgba(255,255,255,.04); border-radius:6px; padding:5px 8px;">📅 Weekends: ×1.3</div>
+              <div style="background:rgba(255,255,255,.04); border-radius:6px; padding:5px 8px;">🥗 Salad: ×1.4
+                (highest)</div>
+              <div style="background:rgba(255,255,255,.04); border-radius:6px; padding:5px 8px;">📅 Weekdays: ×1.0</div>
+              <div style="background:rgba(255,255,255,.04); border-radius:6px; padding:5px 8px;">🍔 Burger: ×0.8
+                (lowest)</div>
+            </div>
+          </div>
+
+          <!-- Train 2: Preprocessing -->
+          <div
+            style="background:rgba(59,130,246,.06); border:1px solid rgba(59,130,246,.2); border-radius:12px; padding:18px;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+              <div style="width:28px; height:28px; background:linear-gradient(135deg,var(--blue),#1d4ed8);
+                          border-radius:8px; display:flex; align-items:center; justify-content:center;
+                          color:white; font-weight:800; font-size:12px; flex-shrink:0;">2</div>
+              <strong style="font-size:13px; color:var(--text-primary);">Feature Preprocessing</strong>
+            </div>
+            <p style="font-size:12px; color:var(--text-secondary); line-height:1.8; margin:0 0 12px;">
+              Raw inputs cannot go directly into a neural network — they must be converted to numbers
+              and normalised so gradients flow correctly during training.
+            </p>
+            <div style="display:flex; flex-direction:column; gap:7px;">
+              <div
+                style="background:rgba(255,255,255,.05); border-radius:8px; padding:9px 12px; font-size:12px; color:var(--text-secondary);">
+                <i class="fas fa-tag" style="color:var(--blue); margin-right:6px;"></i>
+                <strong>LabelEncoder</strong> — converts <code
+                  style="background:rgba(255,255,255,.08);padding:0 4px;border-radius:3px;">food_type</code> &amp; <code
+                  style="background:rgba(255,255,255,.08);padding:0 4px;border-radius:3px;">day_of_week</code> to
+                integers
+              </div>
+              <div
+                style="background:rgba(255,255,255,.05); border-radius:8px; padding:9px 12px; font-size:12px; color:var(--text-secondary);">
+                <i class="fas fa-balance-scale" style="color:var(--blue); margin-right:6px;"></i>
+                <strong>StandardScaler</strong> — normalises all 4 features to zero mean, unit variance
+              </div>
+              <div
+                style="background:rgba(255,255,255,.05); border-radius:8px; padding:9px 12px; font-size:12px; color:var(--text-secondary);">
+                <i class="fas fa-cut" style="color:var(--blue); margin-right:6px;"></i>
+                <strong>Train / Test Split</strong> — 80% training · 20% test · random_state=42
+              </div>
+              <div
+                style="background:rgba(255,255,255,.05); border-radius:8px; padding:9px 12px; font-size:12px; color:var(--text-secondary);">
+                <i class="fas fa-save" style="color:var(--blue); margin-right:6px;"></i>
+                <strong>Artifacts Saved</strong> — scaler.pkl · le_food.pkl · le_day.pkl loaded at runtime
+              </div>
+            </div>
+          </div>
+
+          <!-- Train 3: Architecture -->
+          <div
+            style="background:rgba(139,92,246,.06); border:1px solid rgba(139,92,246,.2); border-radius:12px; padding:18px;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+              <div style="width:28px; height:28px; background:linear-gradient(135deg,var(--purple),#7c3aed);
+                          border-radius:8px; display:flex; align-items:center; justify-content:center;
+                          color:white; font-weight:800; font-size:12px; flex-shrink:0;">3</div>
+              <strong style="font-size:13px; color:var(--text-primary);">Neural Network Architecture</strong>
+            </div>
+            <p style="font-size:12px; color:var(--text-secondary); line-height:1.8; margin:0 0 12px;">
+              A 4-layer feedforward neural network built with <strong>TensorFlow / Keras</strong>.
+              Dropout layers prevent overfitting on the small synthetic dataset.
+            </p>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <div
+                style="background:rgba(34,197,94,.1); border-radius:7px; padding:7px 12px; font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <span><i class="fas fa-arrow-right" style="color:var(--primary); margin-right:5px;"></i>Input
+                  Layer</span>
+                <span style="color:var(--primary); font-weight:700;">4 features</span>
+              </div>
+              <div style="text-align:center; color:var(--text-muted); font-size:10px;"><i
+                  class="fas fa-chevron-down"></i></div>
+              <div
+                style="background:rgba(59,130,246,.1); border-radius:7px; padding:7px 12px; font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <span>Dense + ReLU + Dropout(0.2)</span>
+                <span style="color:var(--blue); font-weight:700;">64 nodes</span>
+              </div>
+              <div style="text-align:center; color:var(--text-muted); font-size:10px;"><i
+                  class="fas fa-chevron-down"></i></div>
+              <div
+                style="background:rgba(139,92,246,.1); border-radius:7px; padding:7px 12px; font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <span>Dense + ReLU + Dropout(0.1)</span>
+                <span style="color:var(--purple); font-weight:700;">32 nodes</span>
+              </div>
+              <div style="text-align:center; color:var(--text-muted); font-size:10px;"><i
+                  class="fas fa-chevron-down"></i></div>
+              <div
+                style="background:rgba(249,115,22,.1); border-radius:7px; padding:7px 12px; font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <span>Dense + ReLU</span>
+                <span style="color:var(--accent); font-weight:700;">16 nodes</span>
+              </div>
+              <div style="text-align:center; color:var(--text-muted); font-size:10px;"><i
+                  class="fas fa-chevron-down"></i></div>
+              <div
+                style="background:rgba(234,179,8,.1); border-radius:7px; padding:7px 12px; font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between; align-items:center;">
+                <span>Output — Linear activation</span>
+                <span style="color:var(--warning); font-weight:700;">1 (kg)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Train 4: Config & Results -->
+          <div
+            style="background:rgba(249,115,22,.06); border:1px solid rgba(249,115,22,.2); border-radius:12px; padding:18px;">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+              <div style="width:28px; height:28px; background:linear-gradient(135deg,var(--accent),#c2410c);
+                          border-radius:8px; display:flex; align-items:center; justify-content:center;
+                          color:white; font-weight:800; font-size:12px; flex-shrink:0;">4</div>
+              <strong style="font-size:13px; color:var(--text-primary);">Training Config &amp; Results</strong>
+            </div>
+            <p style="font-size:12px; color:var(--text-secondary); line-height:1.8; margin:0 0 12px;">
+              Trained with <strong>Adam optimizer</strong> and <strong>MSE loss</strong>.
+              EarlyStopping (patience=10) halted training when validation loss stopped improving, restoring the best
+              weights automatically.
+            </p>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:10px;">
+              <div style="background:rgba(255,255,255,.05); border-radius:8px; padding:8px 10px; text-align:center;">
+                <div style="font-size:17px; font-weight:800; color:var(--accent);">Adam</div>
+                <div style="font-size:10px; color:var(--text-secondary);">Optimizer</div>
+              </div>
+              <div style="background:rgba(255,255,255,.05); border-radius:8px; padding:8px 10px; text-align:center;">
+                <div style="font-size:17px; font-weight:800; color:var(--accent);">MSE</div>
+                <div style="font-size:10px; color:var(--text-secondary);">Loss Function</div>
+              </div>
+              <div style="background:rgba(255,255,255,.05); border-radius:8px; padding:8px 10px; text-align:center;">
+                <div style="font-size:17px; font-weight:800; color:var(--accent);">80</div>
+                <div style="font-size:10px; color:var(--text-secondary);">Max Epochs</div>
+              </div>
+              <div style="background:rgba(255,255,255,.05); border-radius:8px; padding:8px 10px; text-align:center;">
+                <div style="font-size:17px; font-weight:800; color:var(--accent);">32</div>
+                <div style="font-size:10px; color:var(--text-secondary);">Batch Size</div>
+              </div>
+            </div>
+            <div
+              style="background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.3); border-radius:10px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+              <span style="font-size:12px; font-weight:600;"><i class="fas fa-bullseye"
+                  style="color:var(--primary); margin-right:5px;"></i>Final Test MAE</span>
+              <span style="font-size:22px; font-weight:800; color:var(--primary);">2.67 kg</span>
+            </div>
+            <div
+              style="background:rgba(255,255,255,.04); border-radius:8px; padding:8px 12px; font-size:11px; color:var(--text-secondary);">
+              <i class="fas fa-shield-alt" style="color:var(--purple); margin-right:5px;"></i>
+              EarlyStopping — patience=10 · restore_best_weights=True
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ PART B: RUNTIME PREDICTION PIPELINE ══ -->
+      <div style="margin-bottom:24px;">
+        <div
+          style="font-size:11px; color:var(--blue); text-transform:uppercase; letter-spacing:.7px; font-weight:700; margin-bottom:16px; display:flex; align-items:center; gap:8px;">
+          <div style="width:3px; height:14px; background:var(--blue); border-radius:2px;"></div>
+          Part B — What Happens When You Click "Predict Waste"
+        </div>
+        <div style="display:flex; gap:0; align-items:stretch; overflow-x:auto;">
+          <div
+            style="flex:1; min-width:110px; background:rgba(34,197,94,.07); border:1px solid rgba(34,197,94,.2); border-radius:12px 0 0 12px; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--primary),#15803d); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              1</div>
+            <i class="fas fa-keyboard"
+              style="font-size:18px; color:var(--primary); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Form Submitted</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">4 inputs sent as JSON to
+              <code style="font-size:9px;">/api/predict</code>
+            </p>
+          </div>
+          <div
+            style="display:flex; align-items:center; padding:0 3px; color:var(--text-muted); font-size:12px; flex-shrink:0;">
+            <i class="fas fa-chevron-right"></i>
+          </div>
+          <div
+            style="flex:1; min-width:110px; background:rgba(59,130,246,.07); border:1px solid rgba(59,130,246,.2); border-radius:0; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--blue),#1d4ed8); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              2</div>
+            <i class="fas fa-tag" style="font-size:18px; color:var(--blue); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Label Encode</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">food_type &amp;
+              day_of_week → integers via saved le_food.pkl / le_day.pkl</p>
+          </div>
+          <div
+            style="display:flex; align-items:center; padding:0 3px; color:var(--text-muted); font-size:12px; flex-shrink:0;">
+            <i class="fas fa-chevron-right"></i>
+          </div>
+          <div
+            style="flex:1; min-width:110px; background:rgba(139,92,246,.07); border:1px solid rgba(139,92,246,.2); border-radius:0; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--purple),#7c3aed); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              3</div>
+            <i class="fas fa-balance-scale"
+              style="font-size:18px; color:var(--purple); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Normalize</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">scaler.transform()
+              applied using the same scaler.pkl from training</p>
+          </div>
+          <div
+            style="display:flex; align-items:center; padding:0 3px; color:var(--text-muted); font-size:12px; flex-shrink:0;">
+            <i class="fas fa-chevron-right"></i>
+          </div>
+          <div
+            style="flex:1; min-width:110px; background:rgba(249,115,22,.07); border:1px solid rgba(249,115,22,.2); border-radius:0; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--accent),#c2410c); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              4</div>
+            <i class="fas fa-network-wired"
+              style="font-size:18px; color:var(--accent); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Model Inference</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">
+              waste_model.keras.predict() runs 64→32→16→1 forward pass</p>
+          </div>
+          <div
+            style="display:flex; align-items:center; padding:0 3px; color:var(--text-muted); font-size:12px; flex-shrink:0;">
+            <i class="fas fa-chevron-right"></i>
+          </div>
+          <div
+            style="flex:1; min-width:110px; background:rgba(34,197,94,.07); border:1px solid rgba(34,197,94,.2); border-radius:0; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--primary),#15803d); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              5</div>
+            <i class="fas fa-database"
+              style="font-size:18px; color:var(--primary); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Save to DB</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">Prediction logged to
+              MySQL predictions table with timestamp</p>
+          </div>
+          <div
+            style="display:flex; align-items:center; padding:0 3px; color:var(--text-muted); font-size:12px; flex-shrink:0;">
+            <i class="fas fa-chevron-right"></i>
+          </div>
+          <div
+            style="flex:1; min-width:110px; background:rgba(234,179,8,.07); border:1px solid rgba(234,179,8,.2); border-radius:0 12px 12px 0; padding:16px 12px; text-align:center;">
+            <div
+              style="width:28px; height:28px; background:linear-gradient(135deg,var(--warning),#b45309); border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-weight:800; font-size:12px; margin:0 auto 8px;">
+              6</div>
+            <i class="fas fa-chart-pie"
+              style="font-size:18px; color:var(--warning); margin-bottom:6px; display:block;"></i>
+            <strong style="font-size:11px; display:block; margin-bottom:4px;">Result Shown</strong>
+            <p style="font-size:10px; color:var(--text-secondary); line-height:1.5; margin:0;">kg value + gauge chart +
+              🟢🟡🔴 alert + smart tips displayed</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ PART C: KEY STATS + WASTE LEGEND ══ -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+
+        <!-- Stats -->
+        <div>
+          <div
+            style="font-size:11px; color:var(--primary); text-transform:uppercase; letter-spacing:.6px; font-weight:700; margin-bottom:12px;">
+            <i class="fas fa-chart-bar"></i>&nbsp; Model Stats
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div
+              style="background:rgba(255,255,255,.04); border:1px solid var(--border-glass); border-radius:10px; padding:12px; text-align:center;">
+              <div style="font-size:20px; font-weight:800; color:var(--primary);">2,000</div>
+              <div style="font-size:10px; color:var(--text-secondary); margin-top:2px;">Training Samples</div>
+            </div>
+            <div
+              style="background:rgba(255,255,255,.04); border:1px solid var(--border-glass); border-radius:10px; padding:12px; text-align:center;">
+              <div style="font-size:20px; font-weight:800; color:var(--blue);">2.67 kg</div>
+              <div style="font-size:10px; color:var(--text-secondary); margin-top:2px;">Test MAE</div>
+            </div>
+            <div
+              style="background:rgba(255,255,255,.04); border:1px solid var(--border-glass); border-radius:10px; padding:12px; text-align:center;">
+              <div style="font-size:20px; font-weight:800; color:var(--purple);">4 Layers</div>
+              <div style="font-size:10px; color:var(--text-secondary); margin-top:2px;">Network Depth</div>
+            </div>
+            <div
+              style="background:rgba(255,255,255,.04); border:1px solid var(--border-glass); border-radius:10px; padding:12px; text-align:center;">
+              <div style="font-size:20px; font-weight:800; color:var(--accent);">8 Types</div>
+              <div style="font-size:10px; color:var(--text-secondary); margin-top:2px;">Food Categories</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Waste legend -->
+        <div>
+          <div
+            style="font-size:11px; color:var(--warning); text-transform:uppercase; letter-spacing:.6px; font-weight:700; margin-bottom:12px;">
+            <i class="fas fa-traffic-light"></i>&nbsp; Waste Level Legend
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div
+              style="background:rgba(34,197,94,.08); border:1px solid rgba(34,197,94,.25); border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:10px;">
+              <span style="font-size:18px;">🟢</span>
+              <div>
+                <strong style="color:var(--primary); font-size:13px;">Low — &lt; 5 kg</strong>
+                <p style="font-size:11px; color:var(--text-secondary); margin:2px 0 0;">Great! Keep prep quantities
+                  tight.</p>
+              </div>
+            </div>
+            <div
+              style="background:rgba(234,179,8,.08); border:1px solid rgba(234,179,8,.25); border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:10px;">
+              <span style="font-size:18px;">🟡</span>
+              <div>
+                <strong style="color:var(--warning); font-size:13px;">Moderate — 5–15 kg</strong>
+                <p style="font-size:11px; color:var(--text-secondary); margin:2px 0 0;">Reduce batch sizes by 10–15%.
+                </p>
+              </div>
+            </div>
+            <div
+              style="background:rgba(239,68,68,.08); border:1px solid rgba(239,68,68,.25); border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:10px;">
+              <span style="font-size:18px;">🔴</span>
+              <div>
+                <strong style="color:#f87171; font-size:13px;">High — &gt; 15 kg</strong>
+                <p style="font-size:11px; color:var(--text-secondary); margin:2px 0 0;">Arrange food bank pickup
+                  urgently.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================
+       TAB 2: Past — History Table
+       ====================================================== -->
+  <div class="tab-panel" id="panelPast" style="display:none;">
+    <div class="table-card glass-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px;">
+        <h3><i class="fas fa-history" style="color:var(--primary)"></i> Previous Prediction Inputs</h3>
+        <button class="btn-primary" style="padding:8px 16px; font-size:13px;" onclick="loadHistory()">
+          <i class="fas fa-sync"></i> Refresh
+        </button>
+      </div>
+
+      {% if history %}
+      <div class="table-wrap" id="historyTable">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Customers</th>
+              <th>Food Type</th>
+              <th>Day</th>
+              <th>Prev Waste</th>
+              <th>Predicted</th>
+              <th>Date</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            {% for p in history %}
+            <tr>
+              <td>{{ loop.index }}</td>
+              <td>{{ p.number_of_customers }}</td>
+              <td><span class="food-badge">{{ p.food_type }}</span></td>
+              <td>{{ p.day_of_week }}</td>
+              <td>{{ p.previous_waste_amount }} kg</td>
+              <td class="predicted-val">{{ p.predicted_waste }} kg</td>
+              <td style="font-size:12px; color:var(--text-muted);">
+                {% if p.created_at %}
+                {{ p.created_at.strftime('%Y-%m-%d') if p.created_at.__class__.__name__ != 'str' else p.created_at[:10]
+                }}
+                {% else %}–{% endif %}
+              </td>
+              <td>
+                <button class="btn-fill-row btn-primary" style="padding:5px 12px; font-size:12px;"
+                  onclick="fillFromHistory({{ p.number_of_customers }}, '{{ p.food_type }}', '{{ p.day_of_week }}', {{ p.previous_waste_amount }})">
+                  <i class="fas fa-arrow-up"></i> Use
+                </button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <i class="fas fa-inbox"></i>
+        <p>No prediction history yet.<br><a href="#" onclick="switchTab('present')">Make your first prediction!</a></p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ======================================================
+       TAB 3: CSV Upload
+       ====================================================== -->
+  <div class="tab-panel" id="panelCsv" style="display:none;">
+    <div class="predict-grid" style="grid-template-columns: 1fr 1fr;">
+
+      <!-- Upload Form -->
+      <div class="glass-card predict-form-card">
+        <h3><i class="fas fa-file-csv" style="color:var(--primary)"></i> Bulk CSV Upload</h3>
+        <p style="color:var(--text-secondary); font-size:13px; margin:4px 0 20px;">Upload a CSV file to predict waste
+          for multiple records at once.</p>
+
+        <!-- Format hint -->
+        <div class="csv-format-hint"
+          style="background:rgba(59,130,246,.08); border:1px solid rgba(59,130,246,.25); border-radius:10px; padding:14px 16px; margin-bottom:20px;">
+          <div
+            style="font-size:12px; font-weight:700; color:var(--blue); margin-bottom:10px; text-transform:uppercase; letter-spacing:.5px;">
+            <i class="fas fa-table"></i> Accepted CSV Column Names
+          </div>
+          <div style="display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:12px; line-height:1.9;">
+            <span style="color:var(--text-muted); font-weight:600;">Customers:</span>
+            <code
+              style="color:var(--text-secondary);">customers &nbsp;<em style="opacity:.6">or</em>&nbsp; number_of_customers</code>
+            <span style="color:var(--text-muted); font-weight:600;">Food type:</span>
+            <code style="color:var(--text-secondary);">food_type &nbsp;<em style="opacity:.6">or</em>&nbsp; food</code>
+            <span style="color:var(--text-muted); font-weight:600;">Day:</span>
+            <code style="color:var(--text-secondary);">day_of_week &nbsp;<em style="opacity:.6">or</em>&nbsp; day</code>
+            <span style="color:var(--text-muted); font-weight:600;">Prev waste:</span>
+            <code
+              style="color:var(--text-secondary);">previous_waste &nbsp;<em style="opacity:.6">or</em>&nbsp; previous_waste_amount &nbsp;<em style="opacity:.6">or</em>&nbsp; prev_waste</code>
+          </div>
+          <div
+            style="margin-top:10px; padding-top:10px; border-top:1px solid rgba(59,130,246,.15); font-size:12px; color:var(--text-muted);">
+            <i class="fas fa-info-circle" style="color:var(--blue)"></i>
+            Example row: <code style="color:var(--text-secondary);">150, Pizza, Monday, 10.5</code>
+            &nbsp;·&nbsp; Column names are <strong style="color:var(--text-secondary);">case-insensitive</strong>
+          </div>
+        </div>
+
+        <form id="csvUploadForm" enctype="multipart/form-data" class="predict-form">
+          <div class="form-group">
+            <label><i class="fas fa-upload"></i> Select CSV File</label>
+            <div class="csv-drop-zone" id="csvDropZone" onclick="document.getElementById('csvFileInput').click()"
+              ondragover="event.preventDefault()" ondrop="handleCsvDrop(event)">
+              <i class="fas fa-cloud-upload-alt" id="dropIcon"
+                style="font-size:32px; color:var(--primary); margin-bottom:8px; display:block;"></i>
+              <div id="dropText" style="font-size:14px; color:var(--text-secondary);">Click or drag & drop your CSV here
+              </div>
+              <div id="dropFilename" style="font-size:12px; color:var(--primary); margin-top:6px; display:none;"></div>
+            </div>
+            <input type="file" id="csvFileInput" accept=".csv" style="display:none;" onchange="onCsvFileSelected(this)">
+          </div>
+
+          <div class="form-group" id="autofillGroup" style="display:none;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="autofillCheck" checked style="width:auto; accent-color:var(--primary);">
+              Auto-fill form from first CSV row
+            </label>
+          </div>
+
+          <button type="submit" class="btn-primary btn-full" id="csvSubmitBtn" disabled>
+            <i class="fas fa-upload"></i> Upload & Predict
+          </button>
+        </form>
+
+        <!-- Download sample -->
+        <div style="margin-top:16px; text-align:center;">
+          <button onclick="downloadSampleCsv()"
+            style="background:none; border:none; color:var(--primary); font-size:13px; cursor:pointer; text-decoration:underline;">
+            <i class="fas fa-download"></i> Download Sample CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- CSV Results Panel -->
+      <div class="glass-card predict-form-card" id="csvResultPanel" style="display:none;">
+        <h3><i class="fas fa-list-check" style="color:var(--primary)"></i> Upload Results</h3>
+        <div id="csvSummary" style="margin-bottom:16px;"></div>
+        <div class="table-wrap" style="max-height:360px; overflow-y:auto;">
+          <table id="csvResultTable">
+            <thead>
+              <tr>
+                <th>Row</th>
+                <th>Customers</th>
+                <th>Food</th>
+                <th>Day</th>
+                <th>Predicted</th>
+              </tr>
+            </thead>
+            <tbody id="csvResultBody"></tbody>
+          </table>
+        </div>
+        <div id="csvErrors" style="margin-top:12px;"></div>
+      </div>
+
+      <!-- Placeholder for CSV results -->
+      <div class="glass-card predict-form-card" id="csvPlaceholder"
+        style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:40px; min-height:300px;">
+        <i class="fas fa-table" style="font-size:48px; color:var(--primary); opacity:.35; margin-bottom:16px;"></i>
+        <h3 style="margin-bottom:8px; font-size:18px;">Results Appear Here</h3>
+        <p style="color:var(--text-secondary); font-size:14px;">After uploading a CSV, predicted waste for each row will
+          be shown here.</p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================
+       TAB 4: LIVE KITCHEN MONITOR
+       ====================================================== -->
+  <div class="tab-panel" id="panelLive" style="display:none;">
+
+    <!-- LOW FOOD ALERT BANNER -->
+    <div id="lowFoodAlert" class="low-food-banner" style="display:none;">
+      <div class="low-food-banner-inner">
+        <span class="alert-icon"><i class="fas fa-exclamation-triangle"></i></span>
+        <div class="alert-text">
+          <strong>⚠️ Food Quantity Running Low</strong>
+          <span id="lowFoodAlertMsg">Consider cooking more to meet demand.</span>
+        </div>
+        <button onclick="document.getElementById('lowFoodAlert').style.display='none'"
+          class="alert-close">&times;</button>
+      </div>
+    </div>
+
+    <div class="live-monitor-grid">
+      <!-- LEFT: Live Input Form -->
+      <div class="glass-card live-form-card">
+        <div class="live-form-header">
+          <div>
+            <h3><i class="fas fa-satellite-dish" style="color:var(--primary)"></i> Live Kitchen Monitor</h3>
+            <p style="color:var(--text-secondary);font-size:13px;margin:4px 0 0">Inputs update predictions in real-time
+              — no need to click submit.</p>
+          </div>
+          <div class="live-status-badge" id="liveStatusBadge">
+            <span class="live-dot" id="liveDot"></span>
+            <span id="liveStatusText">Waiting…</span>
+          </div>
+        </div>
+
+        <form id="liveMonitorForm" class="predict-form" autocomplete="off">
+          <div class="form-row">
+            <div class="form-group">
+              <label><i class="fas fa-users"></i> Number of People</label>
+              <input type="number" id="lm_people" placeholder="e.g. 120" min="1" max="3000" value="100" />
+            </div>
+            <div class="form-group">
+              <label><i class="fas fa-utensils"></i> Food Type</label>
+              <select id="lm_food_type">
+                {% for food in food_types %}
+                <option value="{{ food }}">{{ food }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label><i class="fas fa-clock"></i> Time of Day</label>
+              <select id="lm_time_of_day">
+                <option value="Breakfast">🌅 Breakfast</option>
+                <option value="Lunch" selected>☀️ Lunch</option>
+                <option value="Dinner">🌆 Dinner</option>
+                <option value="Weekend Brunch">🥞 Weekend Brunch</option>
+                <option value="Late Night">🌙 Late Night</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label><i class="fas fa-fire"></i> Cooked Food (kg)</label>
+              <input type="number" id="lm_cooked_qty" placeholder="e.g. 50" min="0.1" step="0.5" value="40" />
+            </div>
+          </div>
+
+
+          <!-- lm_orders is kept hidden; value is managed by the Order Counter widget below -->
+          <input type="hidden" id="lm_orders" value="0" />
+
+          <div class="live-threshold-row">
+            <label style="font-size:13px;color:var(--text-secondary);align-items:center;display:flex;gap:8px;">
+              <i class="fas fa-sliders-h" style="color:var(--warning)"></i>
+              Low Food Threshold
+            </label>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <input type="range" id="lm_threshold" min="1" max="20" value="5" step="0.5"
+                style="flex:1;accent-color:var(--warning);height:4px;cursor:pointer;"
+                oninput="document.getElementById('thresholdVal').textContent=this.value+' kg'">
+              <span id="thresholdVal" style="color:var(--warning);font-weight:700;font-size:14px;min-width:50px;">5
+                kg</span>
+            </div>
+          </div>
+        </form>
+
+        <!-- ═══ ORDER COUNTER WIDGET ═══ -->
+        <div class="order-counter-widget" id="orderCounterWidget">
+          <div class="order-counter-header">
+            <div>
+              <span class="order-counter-title"><i class="fas fa-receipt"></i> Order Counter</span>
+              <span class="order-counter-sub">Cumulative — adds up each time you click</span>
+            </div>
+            <button class="order-reset-btn" id="orderResetBtn" onclick="resetOrders()" title="Reset to zero">
+              <i class="fas fa-undo"></i> Reset
+            </button>
+          </div>
+
+          <!-- Total display -->
+          <div class="order-total-display">
+            <div class="order-total-ring">
+              <span class="order-total-number" id="orderTotalDisplay">0</span>
+              <span class="order-total-label">Total Orders</span>
+            </div>
+            <div class="order-total-meta" id="orderTotalMeta">
+              No orders logged yet
+            </div>
+          </div>
+
+          <!-- Log row -->
+          <div class="order-log-strip" id="orderLogStrip" style="display:none;">
+            <span class="order-log-title"><i class="fas fa-list-ol"></i> Session Log</span>
+            <div class="order-log-pills" id="orderLogPills"></div>
+          </div>
+
+          <!-- New order input -->
+          <div class="order-add-row">
+            <div class="order-qty-wrap">
+              <input type="number" id="newOrderQty" class="order-qty-input" placeholder="New qty…" min="1" max="500"
+                value="" onkeydown="if(event.key==='Enter'){addOrder();}" />
+              <span class="order-qty-unit">orders</span>
+            </div>
+            <button class="order-add-btn" id="orderAddBtn" onclick="addOrder()">
+              <i class="fas fa-plus"></i> Add Order
+            </button>
+          </div>
+
+          <!-- Prominent Reset Button -->
+          <button class="order-reset-full-btn" id="orderResetFullBtn" onclick="resetOrders()">
+            <i class="fas fa-redo-alt"></i> Reset Counter to Zero
+          </button>
+
+          <p class="order-counter-hint">
+            <i class="fas fa-info-circle"></i>
+            Each click adds the quantity above to the running total.
+            <strong style="color:#f87171;">Reset</strong> clears everything back to 0.
+          </p>
+        </div>
+      </div><!-- end live-form-card -->
+
+      <!-- RIGHT: Live Result Panel -->
+      <div class="glass-card live-result-card" id="liveResultCard">
+        <!-- Idle state -->
+        <div id="liveIdleState"
+          style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;padding:40px;">
+          <i class="fas fa-satellite-dish"
+            style="font-size:52px;color:var(--primary);opacity:.3;margin-bottom:16px;"></i>
+          <h3 style="margin-bottom:8px;">Live Monitoring Ready</h3>
+          <p style="color:var(--text-secondary);font-size:14px;max-width:240px;">Fill in the form — predictions update
+            automatically as you type.</p>
+        </div>
+
+        <!-- Active result state -->
+        <div id="liveActiveState" style="display:none;padding:24px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+            <h3 style="font-size:16px;"><i class="fas fa-chart-area" style="color:var(--primary)"></i> Kitchen Status
+            </h3>
+            <div id="kitchenStatusBadge" class="kitchen-status-badge status-ok">
+              <i class="fas fa-check-circle"></i> <span id="kitchenStatusLabel">OK</span>
+            </div>
+          </div>
+
+          <!-- Metric cards -->
+          <div class="live-metrics-grid">
+            <div class="live-metric-card cooked">
+              <div class="metric-icon"><i class="fas fa-fire"></i></div>
+              <div class="metric-body">
+                <div class="metric-value" id="lm_cooked_display">–</div>
+                <div class="metric-label">Cooked (kg)</div>
+              </div>
+            </div>
+            <div class="live-metric-card waste">
+              <div class="metric-icon"><i class="fas fa-trash-alt"></i></div>
+              <div class="metric-body">
+                <div class="metric-value" id="lm_predicted_waste">–</div>
+                <div class="metric-label">Predicted Waste (kg)</div>
+              </div>
+            </div>
+            <div class="live-metric-card orders">
+              <div class="metric-icon"><i class="fas fa-shopping-bag"></i></div>
+              <div class="metric-body">
+                <div class="metric-value" id="lm_orders_consumed">–</div>
+                <div class="metric-label">Order Consumption (kg)</div>
+              </div>
+            </div>
+            <div class="live-metric-card remaining" id="lm_remaining_card">
+              <div class="metric-icon"><i class="fas fa-box-open"></i></div>
+              <div class="metric-body">
+                <div class="metric-value" id="lm_remaining">–</div>
+                <div class="metric-label">Remaining Food (kg)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stacked availability bar -->
+          <div style="margin-top:20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:12px;font-weight:600;color:var(--text-secondary);"><i
+                  class="fas fa-layer-group"></i> Food Breakdown</span>
+              <span style="font-size:11px;color:var(--text-muted);">Visual distribution</span>
+            </div>
+            <div class="food-stack-bar" id="foodStackBar">
+              <div class="stack-sold" id="stackSold" style="width:0%" title="Orders Consumed"></div>
+              <div class="stack-waste" id="stackWaste" style="width:0%" title="Predicted Waste"></div>
+              <div class="stack-remain" id="stackRemain" style="width:0%" title="Remaining"></div>
+            </div>
+            <div class="stack-legend">
+              <span><span class="dot" style="background:#3b82f6"></span> Orders</span>
+              <span><span class="dot" style="background:#ef4444"></span> Waste</span>
+              <span><span class="dot" style="background:#22c55e"></span> Remaining</span>
+            </div>
+          </div>
+
+          <!-- Recommendation -->
+          <div class="live-recommendation" id="liveRecommendation"></div>
+
+          <div style="margin-top:14px;font-size:11px;color:var(--text-muted);text-align:center;">
+            <i class="fas fa-sync fa-spin" id="liveSpinner" style="display:none;margin-right:4px;"></i>
+            <span id="liveLastUpdated">–</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Chart -->
+    <div class="glass-card" style="margin-top:24px;padding:24px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <h3 style="font-size:16px;"><i class="fas fa-chart-line" style="color:var(--primary)"></i> Live Prediction
+          History</h3>
+        <button onclick="clearLiveChart()"
+          style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);color:#f87171;font-size:12px;padding:5px 12px;border-radius:6px;cursor:pointer;font-family:inherit;">
+          <i class="fas fa-trash"></i> Clear
+        </button>
+      </div>
+      <div style="height:180px;position:relative;">
+        <canvas id="liveHistoryChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="creator-footer">
+    <i class="fas fa-code"></i> Website built by <strong>Volisetty Tejaswin</strong> – Deep Learning Hackathon Project
+  </footer>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // ── Tab switching ────────────────────────────────────────────
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+
+  function switchTab(id) {
+    tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    tabPanels.forEach(p => {
+      const panelId = `panel${id.charAt(0).toUpperCase() + id.slice(1)}`;
+      p.style.display = p.id === panelId ? 'block' : 'none';
+    });
+    if (id === 'live') initLiveMonitor();
+  }
+
+  tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+  // Auto-open Live Monitor if requested via sessionStorage (e.g. from dashboard CTA)
+  (function () {
+    const openTab = sessionStorage.getItem('openTab');
+    if (openTab) {
+      sessionStorage.removeItem('openTab');
+      switchTab(openTab);
+    }
+  })();
+
+  // ── Prediction form ──────────────────────────────────────────
+  let gaugeChart = null;
+
+  document.getElementById('predictForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Predicting…';
+
+    const payload = {
+      number_of_customers: parseInt(document.getElementById('customers').value),
+      food_type: document.getElementById('food_type').value,
+      day_of_week: document.getElementById('day_of_week').value,
+      previous_waste_amount: parseFloat(document.getElementById('prev_waste').value) || 0
+    };
+
+    try {
+      const res = await fetch('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (data.error) {
+        alert('Error: ' + data.error);
+      } else {
+        showResult(data);
+      }
+    } catch (err) {
+      alert('Network error – please try again.');
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-magic"></i> Predict Waste';
+  });
+
+  function showResult(data) {
+    document.getElementById('placeholderCard').style.display = 'none';
+    const card = document.getElementById('resultCard');
+    card.style.display = 'block';
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const kg = data.predicted_waste;
+    document.getElementById('resultNumber').textContent = kg.toFixed(2);
+
+    let tip = '';
+    if (kg < 5)
+      tip = '🟢 <strong>Low waste expected.</strong> Great job! Keep prep quantities tight.';
+    else if (kg < 15)
+      tip = '🟡 <strong>Moderate waste predicted.</strong> Consider reducing batch sizes by 10–15%.';
+    else
+      tip = '🔴 <strong>High waste alert!</strong> Strongly reduce prep or arrange food bank pickup.';
+
+    document.getElementById('resultTips').innerHTML = tip;
+    document.getElementById('resultMeta').innerHTML =
+      `<small>Model active: ${data.model_active ? '✅ Neural Network' : '⚠️ Formula (train model for ML)'}</small>`;
+
+    // Gauge
+    const pct = Math.min(100, (kg / 50) * 100);
+    const color = kg < 5 ? '#63cf95' : kg < 15 ? '#f6a623' : '#e05c5c';
+
+    if (gaugeChart) gaugeChart.destroy();
+    gaugeChart = new Chart(document.getElementById('gaugeChart'), {
+      type: 'doughnut',
+      data: {
+        datasets: [{
+          data: [pct, 100 - pct],
+          backgroundColor: [color, 'rgba(255,255,255,0.08)'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        cutout: '75%',
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        rotation: -90,
+        circumference: 180
+      }
+    });
+  }
+
+
+  // ── Fill form from history ────────────────────────────────────
+  function fillFromHistory(customers, foodType, dayOfWeek, prevWaste) {
+    document.getElementById('customers').value = customers;
+    document.getElementById('food_type').value = foodType;
+    document.getElementById('day_of_week').value = dayOfWeek;
+    document.getElementById('prev_waste').value = prevWaste;
+    switchTab('present');
+    document.getElementById('predictForm').scrollIntoView({ behavior: 'smooth' });
+  }
+
+
+  // ── Refresh history table via API ─────────────────────────────
+  async function loadHistory() {
+    try {
+      const res = await fetch('/api/history');
+      const rows = await res.json();
+      const tbody = document.getElementById('historyBody');
+      if (!tbody) return;
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="loading-row">No history yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((p, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${p.number_of_customers}</td>
+        <td><span class="food-badge">${p.food_type}</span></td>
+        <td>${p.day_of_week}</td>
+        <td>${p.previous_waste_amount} kg</td>
+        <td class="predicted-val">${p.predicted_waste} kg</td>
+        <td style="font-size:12px;color:var(--text-muted);">${(p.created_at || '').slice(0, 10)}</td>
+        <td>
+          <button class="btn-primary" style="padding:5px 12px;font-size:12px;"
+            onclick="fillFromHistory(${p.number_of_customers},'${p.food_type}','${p.day_of_week}',${p.previous_waste_amount})">
+            <i class="fas fa-arrow-up"></i> Use
+          </button>
+        </td>
+      </tr>
+    `).join('');
+    } catch (e) {
+      console.error('History load failed', e);
+    }
+  }
+
+
+  // ── CSV Upload logic ─────────────────────────────────────────
+  let csvFile = null;
+
+  function onCsvFileSelected(input) {
+    if (input.files && input.files[0]) {
+      csvFile = input.files[0];
+      updateCsvDropZone(csvFile.name);
+    }
+  }
+
+  function handleCsvDrop(event) {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file && file.name.toLowerCase().endsWith('.csv')) {
+      csvFile = file;
+      updateCsvDropZone(file.name);
+    } else {
+      alert('Please drop a .csv file.');
+    }
+  }
+
+  function updateCsvDropZone(filename) {
+    document.getElementById('dropIcon').style.color = 'var(--primary)';
+    document.getElementById('dropText').textContent = 'File selected:';
+    document.getElementById('dropFilename').textContent = filename;
+    document.getElementById('dropFilename').style.display = 'block';
+    document.getElementById('csvSubmitBtn').disabled = false;
+    document.getElementById('autofillGroup').style.display = 'block';
+  }
+
+  document.getElementById('csvUploadForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (!csvFile) { alert('Please select a CSV file.'); return; }
+
+    const btn = document.getElementById('csvSubmitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing…';
+
+    const formData = new FormData();
+    formData.append('file', csvFile);
+
+    try {
+      const res = await fetch('/api/upload_csv', { method: 'POST', body: formData });
+      const data = await res.json();
+
+      if (data.error) {
+        handleCsvUploadError(data);
+      } else {
+        showCsvResults(data);
+
+        // Auto-fill from first row if checkbox ticked
+        if (document.getElementById('autofillCheck').checked && data.first_row) {
+          const fr = data.first_row;
+          document.getElementById('customers').value = fr.customers;
+          document.getElementById('food_type').value = fr.food_type;
+          document.getElementById('day_of_week').value = fr.day_of_week;
+          document.getElementById('prev_waste').value = fr.previous_waste;
+        }
+      }
+    } catch (err) {
+      alert('Network error: ' + err.message);
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-upload"></i> Upload & Predict';
+  });
+
+  // ── Handle upload error with diagnostic info ──
+  function handleCsvUploadError(data) {
+    let msg = data.error || 'Upload failed.';
+    if (data.your_headers && data.your_headers.length) {
+      msg += `\n\nYour CSV headers detected: [${data.your_headers.join(', ')}]`;
+    }
+    if (data.hint) {
+      msg += `\n\nTip: ${data.hint}`;
+    }
+    alert(msg);
+  }
+
+  function showCsvResults(data) {
+    document.getElementById('csvPlaceholder').style.display = 'none';
+    document.getElementById('csvResultPanel').style.display = 'block';
+
+    const color = data.errors.length > 0 ? 'var(--warning)' : 'var(--primary)';
+    document.getElementById('csvSummary').innerHTML = `
+    <div style="padding:12px 16px; background:rgba(34,197,94,.08); border:1px solid rgba(34,197,94,.25); border-radius:8px; font-size:14px;">
+      <strong style="color:${color}"><i class="fas fa-check-circle"></i> ${data.message}</strong>
+    </div>`;
+
+    const tbody = document.getElementById('csvResultBody');
+    tbody.innerHTML = (data.results || []).map(r => `
+    <tr>
+      <td>${r.row}</td>
+      <td>${r.customers}</td>
+      <td><span class="food-badge">${r.food_type}</span></td>
+      <td>${r.day_of_week}</td>
+      <td class="predicted-val">${r.predicted_waste} kg</td>
+    </tr>
+  `).join('');
+
+    if (data.errors && data.errors.length > 0) {
+      document.getElementById('csvErrors').innerHTML = `
+      <div style="padding:10px 14px; background:rgba(239,68,68,.1); border:1px solid rgba(239,68,68,.3); border-radius:8px; font-size:12px; color:#fca5a5;">
+        <strong>Errors (${data.errors.length}):</strong><br>
+        ${data.errors.map(e => `Row ${e.row}: ${e.error}`).join('<br>')}
+      </div>`;
+    }
+  }
+
+  function downloadSampleCsv() {
+    // Two sample header formats are shown so users know both are accepted
+    const content =
+      'number_of_customers,food_type,day_of_week,previous_waste_amount\n' +
+      '150,Pizza,Monday,12.5\n' +
+      '200,Salad,Friday,8.0\n' +
+      '90,Soup,Sunday,5.5\n' +
+      '120,Burger,Wednesday,10.0\n' +
+      '180,Rice,Saturday,15.2\n';
+    const blob = new Blob([content], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'sample_food_waste.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+
+  // ══════════════════════════════════════════════════════════════
+  // LIVE KITCHEN MONITOR
+  // ══════════════════════════════════════════════════════════════
+  let liveDebounceTimer = null;
+  let liveChart = null;
+  let liveHistoryLabels = [];
+  let liveHistoryWaste = [];
+  let liveHistoryRemain = [];
+  let liveMonitorInitialized = false;
+
+  // ── Cumulative Order Counter state ────────────────────────────
+  let cumulativeOrders = 0;
+  let orderLog = [];   // array of individual additions e.g. [5, 2, 8]
+
+  function initLiveMonitor() {
+    if (liveMonitorInitialized) return;
+    liveMonitorInitialized = true;
+
+    const ctx = document.getElementById('liveHistoryChart').getContext('2d');
+    liveChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: liveHistoryLabels,
+        datasets: [
+          {
+            label: 'Predicted Waste (kg)',
+            data: liveHistoryWaste,
+            borderColor: '#ef4444',
+            backgroundColor: 'rgba(239,68,68,0.1)',
+            borderWidth: 2,
+            pointRadius: 4,
+            pointBackgroundColor: '#ef4444',
+            tension: 0.4,
+            fill: true
+          },
+          {
+            label: 'Remaining Food (kg)',
+            data: liveHistoryRemain,
+            borderColor: '#22c55e',
+            backgroundColor: 'rgba(34,197,94,0.1)',
+            borderWidth: 2,
+            pointRadius: 4,
+            pointBackgroundColor: '#22c55e',
+            tension: 0.4,
+            fill: true
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top', labels: { usePointStyle: true, font: { size: 11 } } },
+          tooltip: { mode: 'index', intersect: false }
+        },
+        scales: {
+          y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.05)' } },
+          x: { grid: { display: false } }
+        },
+        animation: { duration: 400 }
+      }
+    });
+
+    const liveInputIds = ['lm_people', 'lm_food_type', 'lm_time_of_day', 'lm_cooked_qty', 'lm_orders', 'lm_threshold'];
+    liveInputIds.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', scheduleLiveUpdate);
+    });
+
+    fetchLiveData();
+  }
+
+  function scheduleLiveUpdate() {
+    clearTimeout(liveDebounceTimer);
+    setLiveDot('loading');
+    liveDebounceTimer = setTimeout(fetchLiveData, 700);
+  }
+
+  async function fetchLiveData() {
+    const people = parseInt(document.getElementById('lm_people').value) || 0;
+    const food = document.getElementById('lm_food_type').value;
+    const time = document.getElementById('lm_time_of_day').value;
+    const cooked = parseFloat(document.getElementById('lm_cooked_qty').value) || 0;
+    const orders = parseInt(document.getElementById('lm_orders').value) || 0;
+    const thresh = parseFloat(document.getElementById('lm_threshold').value) || 5;
+
+    if (people <= 0 || cooked <= 0) {
+      setLiveDot('idle');
+      document.getElementById('liveStatusText').textContent = 'Fill all fields\u2026';
+      return;
+    }
+
+    document.getElementById('liveSpinner').style.display = 'inline';
+    setLiveDot('loading');
+
+    try {
+      const res = await fetch('/api/live_monitor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          number_of_people: people,
+          food_type: food,
+          time_of_day: time,
+          cooked_food_quantity: cooked,
+          total_orders: cumulativeOrders   // use cumulative counter (always up-to-date)
+        })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      const remaining = Math.max(0, data.remaining_food);
+      const status = remaining < thresh ? 'LOW' : 'OK';
+
+      renderLiveResult(data, remaining, status, cooked);
+      updateLiveChart(data.predicted_waste, remaining);
+      handleLowFoodAlert(status, remaining, thresh);
+
+    } catch (err) {
+      console.error('Live monitor error:', err);
+      setLiveDot('error');
+      document.getElementById('liveStatusText').textContent = 'Error \u2013 retry';
+    } finally {
+      document.getElementById('liveSpinner').style.display = 'none';
+    }
+  }
+
+  function renderLiveResult(data, remaining, status, rawCooked) {
+    document.getElementById('liveIdleState').style.display = 'none';
+    document.getElementById('liveActiveState').style.display = 'block';
+
+    document.getElementById('lm_cooked_display').textContent = rawCooked.toFixed(1);
+    document.getElementById('lm_predicted_waste').textContent = data.predicted_waste.toFixed(2);
+    document.getElementById('lm_orders_consumed').textContent = data.food_consumed_by_orders.toFixed(2);
+    document.getElementById('lm_remaining').textContent = remaining.toFixed(2);
+
+    const rc = document.getElementById('lm_remaining_card');
+    rc.className = 'live-metric-card remaining' + (status === 'LOW' ? ' danger' : '');
+
+    const badge = document.getElementById('kitchenStatusBadge');
+    if (status === 'LOW') {
+      badge.className = 'kitchen-status-badge status-low';
+      badge.innerHTML = '<i class="fas fa-exclamation-circle"></i> <span>LOW FOOD</span>';
+      setLiveDot('low');
+      document.getElementById('liveStatusText').textContent = 'LOW FOOD \u26a0\ufe0f';
+    } else {
+      badge.className = 'kitchen-status-badge status-ok';
+      badge.innerHTML = '<i class="fas fa-check-circle"></i> <span>OK</span>';
+      setLiveDot('ok');
+      document.getElementById('liveStatusText').textContent = 'Status: OK';
+    }
+
+    const total = rawCooked || 1;
+    const soldPct = Math.min(100, (data.food_consumed_by_orders / total) * 100);
+    const wastePct = Math.min(100 - soldPct, (data.predicted_waste / total) * 100);
+    const remainPct = Math.max(0, 100 - soldPct - wastePct);
+    document.getElementById('stackSold').style.width = soldPct.toFixed(1) + '%';
+    document.getElementById('stackWaste').style.width = wastePct.toFixed(1) + '%';
+    document.getElementById('stackRemain').style.width = remainPct.toFixed(1) + '%';
+
+    let rec = '';
+    if (status === 'LOW') {
+      rec = '<div class="rec-card rec-danger"><i class="fas fa-bell"></i> <strong>Action needed:</strong> Only <strong>' + remaining.toFixed(1) + ' kg</strong> remaining. Start cooking another batch!</div>';
+    } else if (remaining < data.predicted_waste * 2) {
+      rec = '<div class="rec-card rec-warn"><i class="fas fa-info-circle"></i> <strong>Watch closely:</strong> Food remaining (' + remaining.toFixed(1) + ' kg) is trending toward the low threshold.</div>';
+    } else {
+      rec = '<div class="rec-card rec-ok"><i class="fas fa-check"></i> <strong>All good!</strong> ' + remaining.toFixed(1) + ' kg remaining \u2014 sufficient for current demand.</div>';
+    }
+    document.getElementById('liveRecommendation').innerHTML = rec;
+
+    const now = new Date();
+    document.getElementById('liveLastUpdated').textContent =
+      'Last updated: ' + now.toLocaleTimeString() + ' \u00b7 AI: ' + (data.model_active ? '\u2705 Neural Net' : '\u26a0\ufe0f Formula');
+  }
+
+  function updateLiveChart(waste, remain) {
+    const now = new Date();
+    const label = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    liveHistoryLabels.push(label);
+    liveHistoryWaste.push(parseFloat(waste.toFixed(2)));
+    liveHistoryRemain.push(parseFloat(remain.toFixed(2)));
+    if (liveHistoryLabels.length > 20) {
+      liveHistoryLabels.shift();
+      liveHistoryWaste.shift();
+      liveHistoryRemain.shift();
+    }
+    if (liveChart) liveChart.update();
+  }
+
+  function clearLiveChart() {
+    liveHistoryLabels.length = 0;
+    liveHistoryWaste.length = 0;
+    liveHistoryRemain.length = 0;
+    if (liveChart) liveChart.update();
+  }
+
+  function handleLowFoodAlert(status, remaining, thresh) {
+    const banner = document.getElementById('lowFoodAlert');
+    if (status === 'LOW') {
+      document.getElementById('lowFoodAlertMsg').textContent =
+        'Only ' + remaining.toFixed(1) + ' kg remaining (threshold: ' + thresh + ' kg) \u2014 consider cooking more.';
+      banner.style.display = 'block';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+
+  function setLiveDot(mode) {
+    const dot = document.getElementById('liveDot');
+    if (!dot) return;
+    dot.className = 'live-dot';
+    if (mode === 'ok') dot.classList.add('dot-ok');
+    else if (mode === 'low') dot.classList.add('dot-low');
+    else if (mode === 'loading') dot.classList.add('dot-loading');
+    else if (mode === 'error') dot.classList.add('dot-error');
+  }
+
+
+  // ══════════════════════════════════════════════════════════════
+  // ORDER COUNTER — cumulative, live-synced
+  // ══════════════════════════════════════════════════════════════
+
+  /** Animate the counter number rolling up from old→new value */
+  function animateCounter(el, from, to, durationMs = 500) {
+    const start = performance.now();
+    function tick(now) {
+      const elapsed = now - start;
+      const progress = Math.min(elapsed / durationMs, 1);
+      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+      el.textContent = Math.round(from + (to - from) * eased);
+      if (progress < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /** Render the session-log pill row */
+  function renderOrderLog() {
+    const strip = document.getElementById('orderLogStrip');
+    const pills = document.getElementById('orderLogPills');
+    if (!orderLog.length) { strip.style.display = 'none'; return; }
+    strip.style.display = 'flex';
+    pills.innerHTML = orderLog.map((qty, i) =>
+      `<span class="order-log-pill" title="Batch ${i + 1}">+${qty}</span>`
+    ).join('');
+    // scroll to the right so latest pill is visible
+    pills.scrollLeft = pills.scrollWidth;
+  }
+
+  /** Update the meta text below the ring */
+  function renderOrderMeta() {
+    const meta = document.getElementById('orderTotalMeta');
+    if (!cumulativeOrders) {
+      meta.textContent = 'No orders logged yet';
+    } else {
+      meta.innerHTML =
+        `<span style="color:var(--primary);font-weight:700;">${cumulativeOrders}</span> orders in ` +
+        `<span style="color:var(--text-secondary);">${orderLog.length} batch${orderLog.length !== 1 ? 'es' : ''}</span> this session`;
+    }
+  }
+
+  /** Called when user clicks "Add Order" button */
+  async function addOrder() {
+    const input = document.getElementById('newOrderQty');
+    const qty = parseInt(input.value);
+
+    if (!qty || qty <= 0) {
+      input.classList.add('shake-error');
+      setTimeout(() => input.classList.remove('shake-error'), 600);
+      input.focus();
+      return;
+    }
+
+    const btn = document.getElementById('orderAddBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+
+    try {
+      const res = await fetch('/api/add_order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_order_qty: qty })
+      });
+      const data = await res.json();
+
+      if (data.error) {
+        alert('Error: ' + data.error);
+        return;
+      }
+
+      const prev = cumulativeOrders;
+      cumulativeOrders = data.total_orders;
+      orderLog.push(qty);
+
+      // Animate the ring counter
+      const numEl = document.getElementById('orderTotalDisplay');
+      animateCounter(numEl, prev, cumulativeOrders);
+
+      // Flash the ring green momentarily
+      const ring = numEl.closest('.order-total-ring');
+      if (ring) {
+        ring.classList.add('ring-flash');
+        setTimeout(() => ring.classList.remove('ring-flash'), 700);
+      }
+
+      renderOrderLog();
+      renderOrderMeta();
+
+      // Sync the legacy "Orders Already Taken" input so manual changes still work
+      document.getElementById('lm_orders').value = cumulativeOrders;
+
+      // Trigger live prediction update immediately
+      scheduleLiveUpdate();
+
+      // Clear input for next batch
+      input.value = '';
+      input.focus();
+
+    } catch (err) {
+      alert('Network error: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-plus"></i> Add Order';
+    }
+  }
+
+  /** Reset the cumulative counter (calls backend to zero the session) */
+  async function resetOrders() {
+    if (cumulativeOrders === 0) return;  // nothing to reset
+
+    // Disable both reset buttons while the request is in-flight
+    const btn1 = document.getElementById('orderResetBtn');
+    const btn2 = document.getElementById('orderResetFullBtn');
+    if (btn1) btn1.disabled = true;
+    if (btn2) btn2.disabled = true;
+
+    try {
+      const res = await fetch('/api/reset_orders', { method: 'POST' });
+      const data = await res.json();
+
+      const prev = cumulativeOrders;
+      cumulativeOrders = 0;
+      orderLog = [];
+
+      animateCounter(document.getElementById('orderTotalDisplay'), prev, 0);
+      renderOrderLog();
+      renderOrderMeta();
+
+      document.getElementById('lm_orders').value = 0;
+      scheduleLiveUpdate();
+
+    } catch (err) {
+      alert('Network error: ' + err.message);
+    } finally {
+      if (btn1) btn1.disabled = false;
+      if (btn2) btn2.disabled = false;
+    }
+  }
+
+  /** On page load, fetch current session total so a refresh doesn't lose state */
+  (async function syncOrderState() {
+    try {
+      const res = await fetch('/api/get_orders');
+      const data = await res.json();
+      if (data.total_orders > 0) {
+        cumulativeOrders = data.total_orders;
+        animateCounter(document.getElementById('orderTotalDisplay'), 0, cumulativeOrders);
+        document.getElementById('lm_orders').value = cumulativeOrders;
+        renderOrderMeta();
+      }
+    } catch (_) { /* silent fail */ }
+  })();
+
+</script>
+{% endblock %}

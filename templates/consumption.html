@@ -1,0 +1,833 @@
+{% extends "base.html" %}
+{% block title %}Consumption Tracking – FoodWise AI{% endblock %}
+{% block body_class %}app-page{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<!-- ── Sidebar ──────────────────────────────────────────────── -->
+<aside class="sidebar">
+    <div class="sidebar-logo"><i class="fas fa-leaf"></i> FoodWise</div>
+    <nav class="sidebar-nav">
+        <a href="{{ url_for('dashboard') }}"><i class="fas fa-th-large"></i> Dashboard</a>
+        <a href="{{ url_for('predict_page') }}"><i class="fas fa-brain"></i> AI Predict</a>
+        <a href="{{ url_for('consumption_page') }}" class="active"><i class="fas fa-utensils"></i> Consumption</a>
+        <a href="{{ url_for('about') }}"><i class="fas fa-info-circle"></i> About</a>
+        <a href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt"></i> Logout</a>
+    </nav>
+    <div class="sidebar-user">
+        <div class="avatar"><i class="fas fa-user-circle"></i></div>
+        <span>{{ username }}</span>
+    </div>
+</aside>
+
+<!-- ── Main Content ────────────────────────────────────────── -->
+<main class="app-main">
+    <header class="app-header">
+        <div>
+            <h1><i class="fas fa-chart-pie"></i> Consumption Tracking</h1>
+            <p>Track how much food was eaten vs. remaining — detect waste risks in real time.</p>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+            <button onclick="exportCSV()" class="btn-primary" style="padding:9px 18px;font-size:13px;">
+                <i class="fas fa-download"></i> Export CSV
+            </button>
+        </div>
+    </header>
+
+    <!-- ── Notification Banner ───────────────────────────────── -->
+    <div id="notifBanner" style="display:none;margin-bottom:20px;padding:14px 20px;border-radius:12px;
+       display:none;align-items:center;gap:14px;font-size:14px;font-weight:600;border:1px solid;
+       backdrop-filter:blur(12px);" id="notifBanner">
+        <i id="notifIcon" class="fas fa-fire" style="font-size:20px;"></i>
+        <span id="notifText"></span>
+        <button onclick="document.getElementById('notifBanner').style.display='none'"
+            style="margin-left:auto;background:none;border:none;color:inherit;font-size:18px;cursor:pointer;">×</button>
+    </div>
+
+    <!-- ── Summary Stat Cards ────────────────────────────────── -->
+    <div class="stat-cards" style="grid-template-columns:repeat(4,1fr);">
+        <div class="stat-card green glass-card">
+            <i class="fas fa-clipboard-list" style="font-size:22px;color:var(--primary)"></i>
+            <div>
+                <span>Total Entries</span>
+                <strong id="statTotal">{{ history|length }}</strong>
+            </div>
+        </div>
+        <div class="stat-card orange glass-card">
+            <i class="fas fa-fire" style="font-size:22px;color:var(--accent)"></i>
+            <div>
+                <span>High Demand Items</span>
+                <strong id="statHigh">{{ history|selectattr('demand_level','equalto','High Demand 🔥')|list|length
+                    }}</strong>
+            </div>
+        </div>
+        <div class="stat-card blue glass-card">
+            <i class="fas fa-check-circle" style="font-size:22px;color:var(--blue)"></i>
+            <div>
+                <span>Normal Consumption</span>
+                <strong id="statNormal">{{ history|selectattr('demand_level','equalto','Normal Consumption')|list|length
+                    }}</strong>
+            </div>
+        </div>
+        <div class="stat-card red glass-card">
+            <i class="fas fa-exclamation-triangle" style="font-size:22px;color:var(--danger)"></i>
+            <div>
+                <span>Possible Waste ⚠️</span>
+                <strong id="statWaste">{{ history|selectattr('demand_level','equalto','Low Consumption ⚠️ Possible
+                    Waste')|list|length }}</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Two-column grid: Form | Live Results ──────────────── -->
+    <div class="predict-grid" style="margin-bottom:28px;">
+
+        <!-- LEFT: Entry Form -->
+        <div class="glass-card predict-form-card" id="consumptionFormCard">
+            <h3><i class="fas fa-pen-to-square" style="color:var(--primary)"></i> Log Consumption Entry</h3>
+            <p style="color:var(--text-secondary);font-size:13px;margin:4px 0 20px;">Enter today's serving details
+                below.</p>
+
+            <form id="consumptionForm" class="predict-form" autocomplete="off">
+
+                <div class="form-group">
+                    <label><i class="fas fa-utensils"></i> Food Name</label>
+                    <input type="text" id="c_food_name" placeholder="e.g. Rice, Dal, Chicken Curry…" required />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label><i class="fas fa-users"></i> Total People Served</label>
+                        <input type="number" id="c_people" placeholder="e.g. 200" min="1" max="5000" required />
+                    </div>
+                    <div class="form-group">
+                        <label><i class="fas fa-percent"></i> Consumption % (eaten)</label>
+                        <input type="number" id="c_percent" placeholder="e.g. 85" min="0" max="100" step="0.1"
+                            required />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label><i class="fas fa-clock"></i> Time of Day</label>
+                    <select id="c_time">
+                        <option value="Breakfast">🌅 Breakfast</option>
+                        <option value="Lunch" selected>☀️ Lunch</option>
+                        <option value="Dinner">🌆 Dinner</option>
+                        <option value="Weekend Brunch">🥞 Weekend Brunch</option>
+                        <option value="Late Night">🌙 Late Night</option>
+                    </select>
+                </div>
+
+                <!-- Live preview inside form -->
+                <div id="livePreview" style="display:none;margin-top:4px;margin-bottom:4px;">
+                    <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">
+                        <span style="color:var(--text-secondary);">Consumption</span>
+                        <strong id="prevConsumedPct" style="color:var(--primary);">0%</strong>
+                    </div>
+                    <div class="csm-progress-track">
+                        <div class="csm-progress-bar csm-bar-consumed" id="prevConsumedBar" style="width:0%"></div>
+                    </div>
+                    <div
+                        style="display:flex;justify-content:space-between;font-size:12px;margin-top:5px;color:var(--text-muted);">
+                        <span>Remaining: <strong id="prevRemainingPct" style="color:var(--accent);">100%</strong></span>
+                        <span id="prevDemandLabel" style="font-weight:600;"></span>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-primary btn-full" id="csm_submitBtn">
+                    <i class="fas fa-paper-plane"></i> Log Consumption
+                </button>
+            </form>
+        </div>
+
+        <!-- RIGHT: Live Result Panel -->
+        <div class="glass-card predict-form-card" id="resultPanel" style="display:none;">
+            <h3><i class="fas fa-chart-bar" style="color:var(--primary)"></i> Latest Entry Analysis</h3>
+
+            <!-- Food Name + Status Badge -->
+            <div style="display:flex;align-items:center;gap:12px;margin:16px 0 12px;">
+                <div id="res_foodBadge" style="font-size:26px;"></div>
+                <div>
+                    <div id="res_foodName" style="font-size:18px;font-weight:700;"></div>
+                    <div id="res_demandBadge" class="demand-badge" style="margin-top:4px;"></div>
+                </div>
+            </div>
+
+            <!-- Key numbers row -->
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px;">
+                <div class="csm-mini-stat">
+                    <div id="res_people" class="csm-mini-val" style="color:var(--blue);">–</div>
+                    <div class="csm-mini-lbl">Served</div>
+                </div>
+                <div class="csm-mini-stat">
+                    <div id="res_consumed" class="csm-mini-val" style="color:var(--primary);">–</div>
+                    <div class="csm-mini-lbl">Consumed</div>
+                </div>
+                <div class="csm-mini-stat">
+                    <div id="res_remaining" class="csm-mini-val" style="color:var(--accent);">–</div>
+                    <div class="csm-mini-lbl">Remaining</div>
+                </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div style="margin-bottom:18px;">
+                <div
+                    style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
+                    <span><i class="fas fa-utensils"></i> Consumed</span>
+                    <span><i class="fas fa-box-open"></i> Remaining</span>
+                </div>
+                <div class="csm-progress-track" style="height:18px;border-radius:9px;">
+                    <div class="csm-progress-bar csm-bar-consumed" id="res_consumedBar"
+                        style="width:0%;height:100%;border-radius:9px;position:relative;">
+                        <span id="res_consumedLabel"
+                            style="position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:700;color:#fff;white-space:nowrap;"></span>
+                    </div>
+                </div>
+                <div class="csm-progress-track" style="height:14px;border-radius:7px;margin-top:4px;">
+                    <div class="csm-progress-bar csm-bar-remaining" id="res_remainingBar"
+                        style="width:0%;height:100%;border-radius:7px;position:relative;">
+                        <span id="res_remainingLabel"
+                            style="position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;color:#fff;white-space:nowrap;"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart: Consumed vs Remaining -->
+            <div style="height:170px;position:relative;">
+                <canvas id="consumptionChart"></canvas>
+            </div>
+
+            <!-- Insight message -->
+            <div id="res_insight"
+                style="margin-top:14px;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.5;">
+            </div>
+        </div>
+
+        <!-- RIGHT: Placeholder (shown before first submit) -->
+        <div class="glass-card predict-form-card" id="placeholderPanel"
+            style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px;">
+            <i class="fas fa-chart-pie" style="font-size:52px;color:var(--primary);opacity:.35;margin-bottom:16px;"></i>
+            <h3 style="margin-bottom:8px;">Ready to Track</h3>
+            <p style="color:var(--text-secondary);font-size:14px;max-width:260px;">Fill in the form and click
+                <strong>Log Consumption</strong>
+                to detect demand level and see food insights.</p>
+            <div style="margin-top:20px;padding:14px 18px;background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.2);
+           border-radius:10px;text-align:left;font-size:12px;color:var(--text-secondary);line-height:1.8;">
+                <div
+                    style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--primary);margin-bottom:6px;">
+                    <i class="fas fa-traffic-light"></i> Demand Thresholds
+                </div>
+                <div>🔥 ≥ 85% → <strong style="color:var(--primary);">High Demand</strong></div>
+                <div>✅ 60–84% → <strong style="color:var(--blue);">Normal Consumption</strong></div>
+                <div>⚠️ &lt; 60% → <strong style="color:var(--danger);">Low – Possible Waste</strong></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── All Entries Progress Bars ──────────────────────────── -->
+    <div class="glass-card" style="padding:28px;margin-bottom:28px;" id="progressSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+            <h3><i class="fas fa-bars-progress" style="color:var(--primary)"></i> Food Consumption Overview</h3>
+            <span id="progressBadge" style="font-size:12px;color:var(--text-muted);"></span>
+        </div>
+        <div id="progressBars">
+            {% if history %}
+            {% for row in history %}
+            <div class="csm-progress-item" data-id="{{ row.id }}">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span style="font-size:15px;font-weight:700;">{{ row.food_name }}</span>
+                        <span
+                            class="demand-badge demand-{{ 'high' if row.demand_level == 'High Demand 🔥' else ('normal' if row.demand_level == 'Normal Consumption' else 'low') }}"
+                            style="font-size:11px;padding:2px 10px;">
+                            {{ row.demand_level }}
+                        </span>
+                    </div>
+                    <div style="font-size:12px;color:var(--text-muted);">
+                        {{ row.time_of_day }} · {{ row.people_served }} people ·
+                        <span style="color:var(--text-secondary);">{{ row.created_at.strftime('%b %d') if row.created_at
+                            and row.created_at.__class__.__name__ != 'str' else row.created_at[:10] if row.created_at
+                            else '–' }}</span>
+                    </div>
+                </div>
+                <div class="csm-progress-track" style="height:14px;">
+                    <div class="csm-progress-bar csm-bar-consumed"
+                        style="width:{{ row.consumption_percent }}%;height:100%;border-radius:7px;transition:width .6s ease;">
+                    </div>
+                </div>
+                <div
+                    style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:3px;">
+                    <span>Consumed: <strong style="color:var(--primary);">{{ row.consumption_percent|round(1)
+                            }}%</strong></span>
+                    <span>Remaining: <strong style="color:var(--accent);">{{ row.remaining_percent|round(1)
+                            }}%</strong></span>
+                </div>
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="empty-state" id="emptyProgress">
+                <i class="fas fa-chart-bar"></i>
+                <p>No entries yet. Submit the form above to start tracking.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ── Summary Chart + History Table ─────────────────────── -->
+    <div class="charts-row" style="margin-bottom:28px;">
+        <div class="chart-card glass-card">
+            <h3><i class="fas fa-chart-bar"></i> Consumed vs Remaining by Food</h3>
+            <div style="height:240px;position:relative;">
+                <canvas id="summaryChart"></canvas>
+            </div>
+        </div>
+        <div class="chart-card glass-card">
+            <h3><i class="fas fa-chart-pie"></i> Demand Level Distribution</h3>
+            <div style="height:240px;position:relative;">
+                <canvas id="demandChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── History Table ──────────────────────────────────────── -->
+    <div class="table-card glass-card" style="margin-bottom:28px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+            <h3><i class="fas fa-history" style="color:var(--primary)"></i> All Consumption Records</h3>
+            <button class="btn-primary" style="padding:8px 16px;font-size:13px;" onclick="loadHistory()">
+                <i class="fas fa-sync"></i> Refresh
+            </button>
+        </div>
+        {% if history %}
+        <div class="table-wrap" id="historyTableWrap">
+            <table id="consumptionHistoryTable">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Food Name</th>
+                        <th>People</th>
+                        <th>Consumed %</th>
+                        <th>Remaining %</th>
+                        <th>Time</th>
+                        <th>Demand</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody id="historyBody">
+                    {% for row in history %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td><span class="food-badge">{{ row.food_name }}</span></td>
+                        <td>{{ row.people_served }}</td>
+                        <td>
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <div
+                                    style="flex:1;height:6px;background:rgba(255,255,255,.08);border-radius:3px;min-width:60px;">
+                                    <div
+                                        style="height:100%;width:{{ row.consumption_percent }}%;background:var(--primary);border-radius:3px;">
+                                    </div>
+                                </div>
+                                <strong style="color:var(--primary);font-size:13px;">{{ row.consumption_percent|round(1)
+                                    }}%</strong>
+                            </div>
+                        </td>
+                        <td><strong style="color:var(--accent);">{{ row.remaining_percent|round(1) }}%</strong></td>
+                        <td>{{ row.time_of_day }}</td>
+                        <td>
+                            <span
+                                class="demand-badge demand-{{ 'high' if row.demand_level == 'High Demand 🔥' else ('normal' if row.demand_level == 'Normal Consumption' else 'low') }}">
+                                {{ row.demand_level }}
+                            </span>
+                        </td>
+                        <td style="font-size:12px;color:var(--text-muted);">
+                            {% if row.created_at %}
+                            {{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at.__class__.__name__ != 'str'
+                            else row.created_at[:16] }}
+                            {% else %}–{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state" id="emptyHistory">
+            <i class="fas fa-inbox"></i>
+            <p>No consumption records yet. Add your first entry using the form above.</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <footer class="creator-footer">
+        <i class="fas fa-code"></i> Website built by <strong>Volisetty Tejaswin</strong> – Deep Learning Hackathon
+        Project
+    </footer>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    /* ── Chart.js defaults ──────────────────────────────────── */
+    Chart.defaults.color = '#94a3b8';
+    Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+
+    /* ── Data from Flask ──────────────────────────────────────── */
+    const historyData = {{ history_json | safe }};
+
+    /* ── Demand level helper ─────────────────────────────────── */
+    function getDemandLevel(pct) {
+        if (pct >= 85) return 'High Demand 🔥';
+        if (pct >= 60) return 'Normal Consumption';
+        return 'Low Consumption ⚠️ Possible Waste';
+    }
+    function getDemandClass(level) {
+        if (level.includes('High')) return 'high';
+        if (level.includes('Normal')) return 'normal';
+        return 'low';
+    }
+    function getFoodEmoji(name) {
+        const n = name.toLowerCase();
+        if (n.includes('rice')) return '🍚';
+        if (n.includes('dal') || n.includes('lentil')) return '🫘';
+        if (n.includes('chicken') || n.includes('poultry')) return '🍗';
+        if (n.includes('pizza')) return '🍕';
+        if (n.includes('burger')) return '🍔';
+        if (n.includes('pasta') || n.includes('noodle')) return '🍝';
+        if (n.includes('salad')) return '🥗';
+        if (n.includes('soup')) return '🍲';
+        if (n.includes('bread') || n.includes('roti') || n.includes('naan')) return '🫓';
+        if (n.includes('fish') || n.includes('sea')) return '🐟';
+        if (n.includes('egg')) return '🥚';
+        if (n.includes('dessert') || n.includes('sweet') || n.includes('cake')) return '🍰';
+        if (n.includes('fruit')) return '🍓';
+        if (n.includes('veg')) return '🥦';
+        return '🍽️';
+    }
+
+    /* ── Live form preview ───────────────────────────────────── */
+    let consumptionChartInst = null;
+
+    function updateLivePreview() {
+        const pct = parseFloat(document.getElementById('c_percent').value) || 0;
+        const clamped = Math.min(100, Math.max(0, pct));
+        const remaining = 100 - clamped;
+        const level = getDemandLevel(clamped);
+
+        document.getElementById('livePreview').style.display = (pct > 0) ? 'block' : 'none';
+        document.getElementById('prevConsumedPct').textContent = clamped.toFixed(1) + '%';
+        document.getElementById('prevConsumedBar').style.width = clamped + '%';
+        document.getElementById('prevRemainingPct').textContent = remaining.toFixed(1) + '%';
+
+        const lbl = document.getElementById('prevDemandLabel');
+        lbl.textContent = level;
+        lbl.className = '';
+        lbl.style.color = clamped >= 85 ? 'var(--primary)' : clamped >= 60 ? 'var(--blue)' : 'var(--danger)';
+    }
+    document.getElementById('c_percent').addEventListener('input', updateLivePreview);
+
+    /* ── Build / update the entry chart ─────────────────────── */
+    function renderEntryChart(consumed, remaining) {
+        if (consumptionChartInst) consumptionChartInst.destroy();
+        consumptionChartInst = new Chart(document.getElementById('consumptionChart'), {
+            type: 'bar',
+            data: {
+                labels: ['Consumed', 'Remaining'],
+                datasets: [{
+                    data: [consumed, remaining],
+                    backgroundColor: [
+                        'rgba(34,197,94,0.75)',
+                        'rgba(249,115,22,0.75)'
+                    ],
+                    borderColor: [
+                        'rgba(34,197,94,1)',
+                        'rgba(249,115,22,1)'
+                    ],
+                    borderWidth: 2,
+                    borderRadius: 8,
+                    borderSkipped: false
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: ctx => ` ${ctx.raw.toFixed(1)}%` } }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true, max: 100, ticks: { callback: v => v + '%' },
+                        grid: { color: 'rgba(255,255,255,0.04)' }
+                    },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+    }
+
+    /* ── Show result panel ───────────────────────────────────── */
+    function showResult(data) {
+        const consumed = parseFloat(data.consumption_percent);
+        const remaining = parseFloat(data.remaining_percent);
+        const level = data.demand_level;
+        const levelClass = getDemandClass(level);
+
+        document.getElementById('placeholderPanel').style.display = 'none';
+        document.getElementById('resultPanel').style.display = 'block';
+
+        document.getElementById('res_foodBadge').textContent = getFoodEmoji(data.food_name);
+        document.getElementById('res_foodName').textContent = data.food_name;
+
+        const badge = document.getElementById('res_demandBadge');
+        badge.textContent = level;
+        badge.className = `demand-badge demand-${levelClass}`;
+
+        document.getElementById('res_people').textContent = data.people_served;
+        document.getElementById('res_consumed').textContent = consumed.toFixed(1) + '%';
+        document.getElementById('res_remaining').textContent = remaining.toFixed(1) + '%';
+
+        // Animated progress bars
+        setTimeout(() => {
+            document.getElementById('res_consumedBar').style.width = consumed + '%';
+            document.getElementById('res_consumedLabel').textContent = consumed.toFixed(1) + '% eaten';
+            document.getElementById('res_remainingBar').style.width = remaining + '%';
+            document.getElementById('res_remainingLabel').textContent = remaining.toFixed(1) + '% left';
+        }, 50);
+
+        renderEntryChart(consumed, remaining);
+
+        const insight = document.getElementById('res_insight');
+        if (levelClass === 'high') {
+            insight.style.background = 'rgba(34,197,94,0.12)';
+            insight.style.border = '1px solid rgba(34,197,94,0.3)';
+            insight.style.color = '#86efac';
+            insight.innerHTML = '🔥 <strong>High Demand!</strong> This item was almost fully consumed. Consider preparing <strong>more</strong> next time or scaling quantities up.';
+        } else if (levelClass === 'normal') {
+            insight.style.background = 'rgba(59,130,246,0.12)';
+            insight.style.border = '1px solid rgba(59,130,246,0.3)';
+            insight.style.color = '#93c5fd';
+            insight.innerHTML = '✅ <strong>Normal Consumption.</strong> Demand is healthy. Maintain current preparation quantities.';
+        } else {
+            insight.style.background = 'rgba(239,68,68,0.12)';
+            insight.style.border = '1px solid rgba(239,68,68,0.3)';
+            insight.style.color = '#fca5a5';
+            insight.innerHTML = '⚠️ <strong>Low Consumption!</strong> ' + remaining.toFixed(1) + '% of food remains uneaten. Reduce preparation amounts to prevent food waste.';
+        }
+
+        // Show top notification banner
+        showNotification(level, levelClass);
+    }
+
+    function showNotification(level, cls) {
+        const banner = document.getElementById('notifBanner');
+        const icon = document.getElementById('notifIcon');
+        const text = document.getElementById('notifText');
+
+        banner.style.display = 'flex';
+        if (cls === 'high') {
+            banner.style.background = 'rgba(34,197,94,0.15)';
+            banner.style.borderColor = 'rgba(34,197,94,0.35)';
+            banner.style.color = '#86efac';
+            icon.className = 'fas fa-fire';
+        } else if (cls === 'normal') {
+            banner.style.background = 'rgba(59,130,246,0.15)';
+            banner.style.borderColor = 'rgba(59,130,246,0.35)';
+            banner.style.color = '#93c5fd';
+            icon.className = 'fas fa-check-circle';
+        } else {
+            banner.style.background = 'rgba(239,68,68,0.15)';
+            banner.style.borderColor = 'rgba(239,68,68,0.35)';
+            banner.style.color = '#fca5a5';
+            icon.className = 'fas fa-exclamation-triangle';
+        }
+        text.textContent = level + ' — ' + (cls === 'high' ? 'Great turnout! Demand is high.' : cls === 'normal' ? 'Consumption is at a healthy level.' : 'Significant food remains. Reduce quantities next time.');
+        setTimeout(() => { banner.style.display = 'none'; }, 6000);
+    }
+
+    /* ── Form submit ─────────────────────────────────────────── */
+    document.getElementById('consumptionForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const btn = document.getElementById('csm_submitBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+        const payload = {
+            food_name: document.getElementById('c_food_name').value.trim(),
+            people_served: parseInt(document.getElementById('c_people').value),
+            consumption_percent: parseFloat(document.getElementById('c_percent').value),
+            time_of_day: document.getElementById('c_time').value
+        };
+
+        try {
+            const res = await fetch('/api/consumption', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+
+            if (!res.ok || data.error) {
+                alert('Error: ' + (data.error || 'Unknown error'));
+            } else {
+                showResult(data);
+                addProgressBar(data);
+                addHistoryRow(data);
+                updateStatCards(data.demand_level);
+                updateSummaryChart();
+                updateDemandChart();
+                document.getElementById('consumptionForm').reset();
+                document.getElementById('livePreview').style.display = 'none';
+            }
+        } catch (err) {
+            alert('Network error: ' + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-paper-plane"></i> Log Consumption';
+        }
+    });
+
+    /* ── Dynamically add a progress bar row ─────────────────── */
+    function addProgressBar(data) {
+        const container = document.getElementById('progressBars');
+        const emptyEl = document.getElementById('emptyProgress');
+        if (emptyEl) emptyEl.remove();
+
+        const cls = getDemandClass(data.demand_level);
+        const div = document.createElement('div');
+        div.className = 'csm-progress-item';
+        div.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:15px;font-weight:700;">${data.food_name}</span>
+          <span class="demand-badge demand-${cls}" style="font-size:11px;padding:2px 10px;">${data.demand_level}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);">${data.time_of_day} · ${data.people_served} people</div>
+      </div>
+      <div class="csm-progress-track" style="height:14px;">
+        <div class="csm-progress-bar csm-bar-consumed" style="width:0%;height:100%;border-radius:7px;transition:width .7s ease;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:3px;">
+        <span>Consumed: <strong style="color:var(--primary);">${parseFloat(data.consumption_percent).toFixed(1)}%</strong></span>
+        <span>Remaining: <strong style="color:var(--accent);">${parseFloat(data.remaining_percent).toFixed(1)}%</strong></span>
+      </div>`;
+        container.prepend(div);
+        // Animate bar
+        setTimeout(() => {
+            div.querySelector('.csm-bar-consumed').style.width = data.consumption_percent + '%';
+        }, 80);
+        document.getElementById('progressBadge').textContent = container.querySelectorAll('.csm-progress-item').length + ' items tracked';
+    }
+
+    /* ── Add row to history table ────────────────────────────── */
+    function addHistoryRow(data) {
+        const tbody = document.getElementById('historyBody');
+        const emptyEl = document.getElementById('emptyHistory');
+        if (emptyEl) emptyEl.remove();
+
+        // Ensure table header visible
+        const wrap = document.getElementById('historyTableWrap');
+        if (wrap) wrap.style.display = '';
+
+        const rowCount = tbody ? tbody.querySelectorAll('tr').length + 1 : 1;
+        const cls = getDemandClass(data.demand_level);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+      <td>${rowCount}</td>
+      <td><span class="food-badge">${data.food_name}</span></td>
+      <td>${data.people_served}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="flex:1;height:6px;background:rgba(255,255,255,.08);border-radius:3px;min-width:60px;">
+            <div style="height:100%;width:${data.consumption_percent}%;background:var(--primary);border-radius:3px;"></div>
+          </div>
+          <strong style="color:var(--primary);font-size:13px;">${parseFloat(data.consumption_percent).toFixed(1)}%</strong>
+        </div>
+      </td>
+      <td><strong style="color:var(--accent);">${parseFloat(data.remaining_percent).toFixed(1)}%</strong></td>
+      <td>${data.time_of_day}</td>
+      <td><span class="demand-badge demand-${cls}">${data.demand_level}</span></td>
+      <td style="font-size:12px;color:var(--text-muted);">just now</td>`;
+        if (tbody) tbody.prepend(tr);
+    }
+
+    /* ── Stat card counters ──────────────────────────────────── */
+    let statCounts = {
+        total: parseInt(document.getElementById('statTotal').textContent) || 0,
+        high: parseInt(document.getElementById('statHigh').textContent) || 0,
+        normal: parseInt(document.getElementById('statNormal').textContent) || 0,
+        waste: parseInt(document.getElementById('statWaste').textContent) || 0
+    };
+    function updateStatCards(level) {
+        statCounts.total++;
+        document.getElementById('statTotal').textContent = statCounts.total;
+        if (level.includes('High')) { statCounts.high++; document.getElementById('statHigh').textContent = statCounts.high; }
+        else if (level.includes('Normal')) { statCounts.normal++; document.getElementById('statNormal').textContent = statCounts.normal; }
+        else { statCounts.waste++; document.getElementById('statWaste').textContent = statCounts.waste; }
+    }
+
+    /* ── Summary Chart ───────────────────────────────────────── */
+    let summaryChartInst = null;
+    function buildSummaryData() {
+        // Aggregate from DOM progress items (most recent first)
+        const items = document.querySelectorAll('.csm-progress-item');
+        const names = [], consumed = [], remaining = [];
+        items.forEach(item => {
+            const nameEl = item.querySelector('span[style*="font-weight:700"]');
+            if (!nameEl) return;
+            const name = nameEl.textContent.trim().substring(0, 12);
+            const bars = item.querySelectorAll('.csm-bar-consumed');
+            const bar = bars[0];
+            const w = parseFloat(bar ? bar.style.width : '0') || 0;
+            names.unshift(name);
+            consumed.unshift(w);
+            remaining.unshift(+(100 - w).toFixed(1));
+        });
+        return { names: names.slice(-8), consumed: consumed.slice(-8), remaining: remaining.slice(-8) };
+    }
+
+    function updateSummaryChart() {
+        const d = buildSummaryData();
+        if (summaryChartInst) {
+            summaryChartInst.data.labels = d.names;
+            summaryChartInst.data.datasets[0].data = d.consumed;
+            summaryChartInst.data.datasets[1].data = d.remaining;
+            summaryChartInst.update();
+        } else {
+            summaryChartInst = new Chart(document.getElementById('summaryChart'), {
+                type: 'bar',
+                data: {
+                    labels: d.names,
+                    datasets: [
+                        {
+                            label: 'Consumed %', data: d.consumed, backgroundColor: 'rgba(34,197,94,0.65)',
+                            borderColor: 'rgba(34,197,94,1)', borderWidth: 1.5, borderRadius: 5
+                        },
+                        {
+                            label: 'Remaining %', data: d.remaining, backgroundColor: 'rgba(249,115,22,0.65)',
+                            borderColor: 'rgba(249,115,22,1)', borderWidth: 1.5, borderRadius: 5
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { usePointStyle: true, padding: 12 } } },
+                    scales: {
+                        y: {
+                            beginAtZero: true, max: 100, stacked: false, ticks: { callback: v => v + '%' },
+                            grid: { color: 'rgba(255,255,255,0.04)' }
+                        },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+    }
+
+    /* ── Demand Chart ────────────────────────────────────────── */
+    let demandChartInst = null;
+    function updateDemandChart() {
+        const high = parseInt(document.getElementById('statHigh').textContent) || 0;
+        const normal = parseInt(document.getElementById('statNormal').textContent) || 0;
+        const waste = parseInt(document.getElementById('statWaste').textContent) || 0;
+        const total = high + normal + waste;
+
+        if (total === 0) return;
+        const data = [high, normal, waste].filter((_, i) => [high, normal, waste][i] > 0);
+        const labels = ['High Demand 🔥', 'Normal Consumption', 'Low/Waste ⚠️'].filter((_, i) => [high, normal, waste][i] > 0);
+        const colors = ['rgba(34,197,94,0.75)', 'rgba(59,130,246,0.75)', 'rgba(239,68,68,0.75)'].filter((_, i) => [high, normal, waste][i] > 0);
+
+        if (demandChartInst) {
+            demandChartInst.data.labels = labels;
+            demandChartInst.data.datasets[0].data = data;
+            demandChartInst.data.datasets[0].backgroundColor = colors;
+            demandChartInst.update();
+        } else {
+            demandChartInst = new Chart(document.getElementById('demandChart'), {
+                type: 'doughnut',
+                data: {
+                    labels,
+                    datasets: [{ data, backgroundColor: colors, borderColor: 'rgba(255,255,255,0.08)', borderWidth: 2 }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { position: 'right', labels: { padding: 12, usePointStyle: true } } }
+                }
+            });
+        }
+    }
+
+    /* ── Refresh history via API ─────────────────────────────── */
+    async function loadHistory() {
+        try {
+            const res = await fetch('/api/consumption/history');
+            const rows = await res.json();
+            const tbody = document.getElementById('historyBody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            rows.forEach((row, i) => {
+                const cls = getDemandClass(row.demand_level);
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+          <td>${i + 1}</td>
+          <td><span class="food-badge">${row.food_name}</span></td>
+          <td>${row.people_served}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <div style="flex:1;height:6px;background:rgba(255,255,255,.08);border-radius:3px;min-width:60px;">
+                <div style="height:100%;width:${row.consumption_percent}%;background:var(--primary);border-radius:3px;"></div>
+              </div>
+              <strong style="color:var(--primary);font-size:13px;">${parseFloat(row.consumption_percent).toFixed(1)}%</strong>
+            </div>
+          </td>
+          <td><strong style="color:var(--accent);">${parseFloat(row.remaining_percent).toFixed(1)}%</strong></td>
+          <td>${row.time_of_day}</td>
+          <td><span class="demand-badge demand-${cls}">${row.demand_level}</span></td>
+          <td style="font-size:12px;color:var(--text-muted);">${row.created_at ? row.created_at.substring(0, 16) : '–'}</td>`;
+                tbody.appendChild(tr);
+            });
+        } catch (e) { console.error('loadHistory:', e); }
+    }
+
+    /* ── CSV Export ──────────────────────────────────────────── */
+    function exportCSV() {
+        const rows = [['food_name', 'people_served', 'consumption_percent', 'remaining_percent', 'time_of_day', 'demand_level', 'created_at']];
+        historyData.forEach(r => {
+            rows.push([r.food_name, r.people_served, r.consumption_percent, r.remaining_percent, r.time_of_day, r.demand_level, r.created_at || '']);
+        });
+        // Also include dynamic additions from DOM
+        const items = document.querySelectorAll('.csm-progress-item');
+        if (items.length > historyData.length) {
+            // user added new entries this session; let them reload page to get full export
+        }
+        const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `consumption_tracking_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+    }
+
+    /* ── Init charts on load ─────────────────────────────────── */
+    window.addEventListener('DOMContentLoaded', () => {
+        if (historyData.length > 0) {
+            updateSummaryChart();
+            updateDemandChart();
+            document.getElementById('progressBadge').textContent = historyData.length + ' items tracked';
+        } else {
+            // Show empty states in chart canvases
+            ['summaryChart', 'demandChart'].forEach(id => {
+                const canvas = document.getElementById(id);
+                if (canvas) {
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#64748b';
+                    ctx.font = '13px Inter, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('No data yet — add entries above', canvas.width / 2, canvas.height / 2);
+                }
+            });
+        }
+    });
+</script>
+{% endblock %}

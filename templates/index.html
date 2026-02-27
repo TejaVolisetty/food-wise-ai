@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}FoodWise AI – Reduce Restaurant Waste{% endblock %}
+{% block body_class %}home-page{% endblock %}
+
+{% block content %}
+
+<!-- Navigation -->
+<nav class="glass-nav">
+  <div class="nav-brand">
+    <i class="fas fa-leaf"></i> FoodWise <span>AI</span>
+  </div>
+  <div class="nav-links">
+    <a href="{{ url_for('login') }}">Login</a>
+    <a href="{{ url_for('register') }}" class="btn-nav">Get Started</a>
+  </div>
+</nav>
+
+<!-- Hero Content -->
+<main class="hero">
+  <div class="hero-content glass-card">
+    <div class="hero-badge">
+      <i class="fas fa-brain"></i> AI-Powered
+    </div>
+    <h1>Reduce Food Waste<br /><span class="gradient-text">with Deep Learning</span></h1>
+    <p>Our neural network predicts how much food your restaurant will waste — before it happens.
+      Save money, save the planet.</p>
+    <div class="hero-stats">
+      <div class="stat"><strong>40%</strong><span>Food Waste Reduction</span></div>
+      <div class="stat"><strong>$2K+</strong><span>Avg Monthly Savings</span></div>
+      <div class="stat"><strong>95%</strong><span>Prediction Accuracy</span></div>
+    </div>
+    <div class="hero-buttons">
+      <a href="{{ url_for('register') }}" class="btn-primary">Start Free <i class="fas fa-arrow-right"></i></a>
+      <a href="{{ url_for('login') }}" class="btn-ghost">Login</a>
+    </div>
+  </div>
+
+  <!-- Features row -->
+  <div class="features-row">
+    <div class="feature-card glass-card-sm">
+      <i class="fas fa-chart-line"></i>
+      <h3>Smart Predictions</h3>
+      <p>AI predicts waste based on customers, menu items & weekday patterns.</p>
+    </div>
+    <div class="feature-card glass-card-sm">
+      <i class="fas fa-database"></i>
+      <h3>Track Everything</h3>
+      <p>Log food entries and watch trends evolve over time.</p>
+    </div>
+    <div class="feature-card glass-card-sm">
+      <i class="fas fa-dollar-sign"></i>
+      <h3>Save Costs</h3>
+      <p>Prepare exactly what's needed. Reduce over-ordering.</p>
+    </div>
+  </div>
+</main>
+{% endblock %}
