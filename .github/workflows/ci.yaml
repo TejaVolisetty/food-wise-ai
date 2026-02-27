@@ -1,0 +1,215 @@
+name: FoodWise AI — CI & GitHub Pages Deploy
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+
+# Grant write access so the workflow can publish to GitHub Pages
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  # ─────────────────────────────────────────────
+  # JOB 1 — Lint & Test the Flask backend
+  # ─────────────────────────────────────────────
+  test:
+    name: 🧪 Lint & Test (Python)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: ⬇️ Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 🐍 Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: 📦 Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          # Install lightweight deps only (skip heavy ML libs for CI speed)
+          pip install flask werkzeug flake8
+
+      - name: 🔍 Lint with flake8
+        run: |
+          # Stop build if there are Python syntax errors or undefined names
+          flake8 app.py --count --select=E9,F63,F7,F82 --show-source --statistics
+          # Warn on style issues (non-blocking)
+          flake8 app.py --count --exit-zero --max-complexity=10 --max-line-length=120 --statistics
+
+      - name: ✅ Basic import check
+        run: |
+          python -c "import ast, sys; ast.parse(open('app.py').read()); print('✅ app.py syntax OK')"
+
+  # ─────────────────────────────────────────────
+  # JOB 2 — Build & Deploy static site to GitHub Pages
+  # ─────────────────────────────────────────────
+  deploy:
+    name: 🚀 Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: test                   # Only deploy if tests pass
+    # Only deploy on pushes to main/master (not PRs)
+    if: github.event_name == 'push'
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: ⬇️ Checkout repository
+        uses: actions/checkout@v4
+
+      # ── Build the static site ──────────────────
+      - name: 🏗️ Assemble static site
+        run: |
+          mkdir -p _site
+
+          # Copy all static assets (CSS, JS, images, video)
+          cp -r static/ _site/static/
+
+          # Copy templates as plain HTML pages
+          cp -r templates/ _site/templates/
+
+          # Copy README for GitHub Pages root
+          cp README.md _site/ 2>/dev/null || true
+
+          # ── Generate a clean index.html for GitHub Pages ──
+          cat > _site/index.html << 'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <meta name="description" content="FoodWise AI — Smart Food Waste Prediction System powered by Deep Learning." />
+            <title>FoodWise AI</title>
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              body {
+                font-family: 'Segoe UI', system-ui, sans-serif;
+                background: #0f172a;
+                color: #e2e8f0;
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                padding: 2rem;
+              }
+              .badge {
+                display: inline-block;
+                background: linear-gradient(135deg, #22c55e, #16a34a);
+                color: #fff;
+                font-size: 0.75rem;
+                font-weight: 700;
+                letter-spacing: 0.1em;
+                text-transform: uppercase;
+                padding: 0.3rem 0.9rem;
+                border-radius: 999px;
+                margin-bottom: 1.5rem;
+              }
+              h1 {
+                font-size: clamp(2rem, 6vw, 3.5rem);
+                font-weight: 800;
+                background: linear-gradient(135deg, #22c55e 0%, #86efac 100%);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+                background-clip: text;
+                margin-bottom: 1rem;
+              }
+              p {
+                font-size: 1.1rem;
+                color: #94a3b8;
+                max-width: 540px;
+                line-height: 1.7;
+                margin-bottom: 2.5rem;
+              }
+              .card {
+                background: rgba(255,255,255,0.05);
+                border: 1px solid rgba(255,255,255,0.1);
+                border-radius: 1rem;
+                padding: 2rem 2.5rem;
+                max-width: 560px;
+                backdrop-filter: blur(12px);
+              }
+              .stack-label {
+                font-size: 0.8rem;
+                text-transform: uppercase;
+                letter-spacing: 0.08em;
+                color: #64748b;
+                margin-bottom: 1rem;
+              }
+              .tags {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                justify-content: center;
+              }
+              .tag {
+                background: rgba(34,197,94,0.12);
+                border: 1px solid rgba(34,197,94,0.25);
+                color: #4ade80;
+                padding: 0.3rem 0.8rem;
+                border-radius: 0.5rem;
+                font-size: 0.85rem;
+                font-weight: 500;
+              }
+              .note {
+                margin-top: 2rem;
+                font-size: 0.85rem;
+                color: #475569;
+              }
+              a { color: #4ade80; text-decoration: none; }
+              a:hover { text-decoration: underline; }
+            </style>
+          </head>
+          <body>
+            <div class="badge">🌱 Live on GitHub Pages</div>
+            <h1>FoodWise AI</h1>
+            <p>
+              A smart food waste prediction system powered by Deep Learning.
+              Helping restaurants reduce waste and optimize food preparation.
+            </p>
+            <div class="card">
+              <div class="stack-label">Tech Stack</div>
+              <div class="tags">
+                <span class="tag">Flask</span>
+                <span class="tag">TensorFlow</span>
+                <span class="tag">scikit-learn</span>
+                <span class="tag">MySQL</span>
+                <span class="tag">Python 3.11</span>
+                <span class="tag">NumPy</span>
+                <span class="tag">Pandas</span>
+              </div>
+              <p class="note">
+                The full app requires a Python backend &amp; MySQL database.<br/>
+                Deploy the Flask app on
+                <a href="https://render.com" target="_blank">Render</a> or
+                <a href="https://railway.app" target="_blank">Railway</a>
+                for full functionality.
+              </p>
+            </div>
+          </body>
+          </html>
+          EOF
+
+      # ── Upload Pages artifact ──────────────────
+      - name: 📤 Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site/
+
+      # ── Deploy to GitHub Pages ─────────────────
+      - name: 🌐 Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
