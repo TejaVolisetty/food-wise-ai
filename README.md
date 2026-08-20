@@ -1,3 +1,4 @@
+![Uploading image.png…]()
 # 🍽️ FoodWise AI – Food Waste Reduction for Restaurants
 
 An end-to-end deep learning web application that **predicts food waste** before it happens,
