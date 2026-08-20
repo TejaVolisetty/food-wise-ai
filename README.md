@@ -1,4 +1,5 @@
-![Uploading image.png…]()
+<img width="1376" height="768" alt="proj_foodwise_1787215281276" src="https://github.com/user-attachments/assets/11170004-cef4-4239-be45-d543591b9810" />
+
 # 🍽️ FoodWise AI – Food Waste Reduction for Restaurants
 
 An end-to-end deep learning web application that **predicts food waste** before it happens,
